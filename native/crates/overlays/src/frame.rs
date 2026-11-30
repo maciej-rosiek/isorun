@@ -29,9 +29,9 @@ impl Screen {
     pub fn h(&self) -> f32 {
         self.rect.height()
     }
-    /// `1rem`: the root's 15px times the UI scale.
+    /// `1rem`: the root's 15px times the UI scale and the text size (`theme::rem`).
     pub fn rem(&self) -> f32 {
-        15.0 * self.scale
+        isorun_ui::theme::rem(self.scale)
     }
     /// `.popup { font-size: 0.95em }`
     pub fn popup_font(&self) -> f32 {

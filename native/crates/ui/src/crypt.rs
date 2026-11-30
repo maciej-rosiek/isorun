@@ -52,7 +52,7 @@ pub mod colour {
     /// text
     pub const BONE: Color32 = hex(0xd9cfb8);
     pub const BONE_BRIGHT: Color32 = hex(0xe8dcc0);
-    pub const BONE_DIM: Color32 = hex(0x8f887a);
+    pub const BONE_DIM: Color32 = hex(0xaea695);
     /// text on a button the game does not recommend: flat, but still readable
     pub const QUIET_TEXT: Color32 = hex(0xa39b8a);
     /// a key cap: worn bone, its letter in `WELL`
@@ -355,7 +355,9 @@ impl Kit {
         let clamp = TextureOptions::NEAREST;
         let load = |name: &str, a: Art, o: TextureOptions| ctx.load_texture(format!("crypt-{name}"), a.image(), o);
         let kit = Arc::new(Kit {
-            brick: load("brick", bricks([0x25272c, 0x222428, 0x28292e], 0x111214, 0x2f3136, 0x1b1c20, 1), tiled),
+            // quiet bricks: the mortar and the edges only a few steps off the stone, so the courses read
+            // as stone and not as lines across the text over them
+            brick: load("brick", bricks([0x232529, 0x222428, 0x25272b], 0x18191c, 0x2a2c30, 0x1e1f23, 1), tiled),
             grain: load("grain", grain([0x34363c, 0x313339, 0x383a40], 0x2a2b30, 12), tiled),
             grain_selected: load("grain-selected", grain([0x1b1c20, 0x191a1d, 0x1e1f23], 0x141517, 13), tiled),
             oxblood: load("oxblood", grain([0x5e1410, 0x581310, 0x661712], 0x480f0c, 14), tiled),
@@ -669,6 +671,13 @@ pub fn keycap(p: &Painter, rect: Rect, px: f32, lit: bool) {
 pub fn shadowed(p: &Painter, pos: Pos2, galley: Arc<egui::Galley>, c: Color32, px: f32) {
     p.galley_with_override_text_color(pos + vec2(px, px), galley.clone(), Color32::BLACK);
     p.galley_with_override_text_color(pos, galley, c);
+}
+
+/// Text over stone: the galley in its own colours (`fallback` where it has none) on a hard dark
+/// shadow one point down and right, so its strokes stand off the bricks behind.
+pub fn ink(p: &Painter, pos: Pos2, galley: Arc<egui::Galley>, fallback: Color32) {
+    p.galley_with_override_text_color(pos + vec2(1.0, 1.0), galley.clone(), Color32::from_black_alpha(200));
+    p.galley(pos, galley, fallback);
 }
 
 /// A shape of art pixels in `rect` (square): `inside(dx, dy, r)` says whether the pixel whose

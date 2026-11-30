@@ -366,7 +366,7 @@ impl GameMenus {
         }
         let Some(page) = self.page.clone() else { return out };
         let screen = isorun_ui::safe::rect(ctx);
-        let rem = 15.0 * settings::ui_scale(&self.settings);
+        let rem = isorun_ui::theme::rem(settings::ui_scale(&self.settings));
         let size = 0.95 * rem;
         let bold = ctx.pixels_per_point() <= 1.5;
         let face = if bold { isorun_ui::fonts::bold() } else { egui::FontFamily::Monospace };

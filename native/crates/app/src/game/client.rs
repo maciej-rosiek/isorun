@@ -463,7 +463,7 @@ impl ClientMenu {
     /// Draw the list; a click fires a row or turns a tab.
     pub fn ui(&mut self, ctx: &egui::Context, tiles: &mut TileIcons, scale: f32, keyboard: bool) -> (Option<ClientEvent>, bool) {
         let screen = isorun_ui::safe::rect(ctx);
-        let rem = 15.0 * scale;
+        let rem = isorun_ui::theme::rem(scale);
         let size = 0.95 * rem;
         let mono = egui::FontId::monospace(size);
         let small = egui::FontId::monospace(0.82 * rem);
@@ -552,11 +552,11 @@ impl ClientMenu {
             }
             Kind::Palette { category, .. } => {
                 let g = painter.layout_no_wrap(self.title.clone(), mono.clone(), egui::Color32::WHITE);
-                painter.galley(egui::pos2(rect.left() + pad, y), g, egui::Color32::WHITE);
+                isorun_ui::crypt::ink(&painter, egui::pos2(rect.left() + pad, y), g, egui::Color32::WHITE);
                 for (i, (c, r)) in chips.iter().enumerate() {
                     let r = r.translate(egui::vec2(0.0, y));
                     let g = painter.layout_no_wrap(c.clone(), small.clone(), if i == *category { GOLD_BRIGHT } else { INK_DIM });
-                    painter.galley(r.min, g, egui::Color32::WHITE);
+                    isorun_ui::crypt::ink(&painter, r.min, g, egui::Color32::WHITE);
                     if clicked_at(r) {
                         // the chips are a choice of their own: the list is rebuilt at once
                         chip = Some(i);
@@ -578,7 +578,7 @@ impl ClientMenu {
             }
             Kind::Choices => {
                 let g = painter.layout_no_wrap(self.title.clone(), egui::FontId::new(size, isorun_ui::fonts::bold()), egui::Color32::WHITE);
-                painter.galley(egui::pos2(rect.left() + pad, y), g, egui::Color32::WHITE);
+                isorun_ui::crypt::ink(&painter, egui::pos2(rect.left() + pad, y), g, egui::Color32::WHITE);
             }
         }
         if let (Some(i), Kind::System { tab, .. }) = (chip, &mut self.kind) {
@@ -596,7 +596,7 @@ impl ClientMenu {
         match &self.kind {
             Kind::Actions(_, text) => {
                 let g = painter.layout(text.clone().unwrap_or_default(), mono.clone(), INK_DIM, width - 2.0 * pad);
-                painter.galley(egui::pos2(rect.left() + pad, y + 0.8 * rem), g, INK_DIM);
+                isorun_ui::crypt::ink(&painter, egui::pos2(rect.left() + pad, y + 0.8 * rem), g, INK_DIM);
             }
             kind => {
                 if let Kind::Palette { filter, .. } = kind {
@@ -604,7 +604,7 @@ impl ClientMenu {
                     let g = painter.layout_no_wrap(shown_filter, mono.clone(), if filter.is_empty() { INK_DIM } else { INK });
                     let fr = egui::Rect::from_min_size(egui::pos2(rect.left() + pad, y), egui::vec2(width - 2.0 * pad, 1.5 * rem));
                     painter.rect_filled(fr, 3.0, rgba(0, 0, 0, 0.4));
-                    painter.galley(egui::pos2(fr.left() + 0.4 * rem, fr.center().y - g.size().y / 2.0), g, INK);
+                    isorun_ui::crypt::ink(&painter, egui::pos2(fr.left() + 0.4 * rem, fr.center().y - g.size().y / 2.0), g, INK);
                     y += 2.0 * rem;
                 }
                 for i in first..first + shown {
@@ -614,10 +614,14 @@ impl ClientMenu {
                     let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 0.4 * rem, y), egui::vec2(width - 0.8 * rem, row_h));
                     let lit = i == self.focus;
                     if lit {
-                        painter.rect_filled(r, 0.0, rgba(255, 212, 92, 0.2));
-                        painter.rect_stroke(r, 0.0, egui::Stroke::new(1.0, rgba(255, 212, 92, 0.6)), egui::StrokeKind::Inside);
+                        // the Crypt look's selection (overlays' menu.rs paint_hover): pressed into
+                        // the stone, in a brass ring
+                        let px = isorun_ui::crypt::art_px(ctx, 0.5);
+                        painter.rect_filled(r, 0.0, rgba(8, 9, 10, 0.55));
+                        painter.rect_filled(r, 0.0, rgba(168, 148, 108, 0.10));
+                        painter.rect_stroke(r.shrink(px), 0.0, egui::Stroke::new(2.0 * px, isorun_ui::crypt::colour::BRASS), egui::StrokeKind::Middle);
                     } else if hovered(r) {
-                        painter.rect_filled(r, 0.0, rgba(255, 255, 255, 0.06));
+                        painter.rect_filled(r, 0.0, rgba(8, 9, 10, 0.35));
                     }
                     if row.sep && i > first {
                         painter.line_segment(
@@ -638,14 +642,14 @@ impl ClientMenu {
                         }
                         x += icon + 0.5 * size;
                     }
-                    let colour = if lit { egui::Color32::WHITE } else { egui::Color32::from_gray(0xc0) };
+                    let colour = if lit { isorun_ui::crypt::colour::BONE_BRIGHT } else { isorun_ui::crypt::colour::BONE };
                     // the System tab's rows are lettered as the game's menus are: `a - Resume`
                     let lettered = matches!(self.kind, Kind::System { tab: 1, .. });
                     if lettered {
                         if let Some(k) = &row.key {
                             let g = painter.layout_no_wrap(format!("{k} - "), mono.clone(), egui::Color32::WHITE);
                             let w = g.size().x;
-                            painter.galley(egui::pos2(x, r.center().y - g.size().y / 2.0), g, egui::Color32::WHITE);
+                            isorun_ui::crypt::ink(&painter, egui::pos2(x, r.center().y - g.size().y / 2.0), g, egui::Color32::WHITE);
                             x += w;
                         }
                     }
@@ -662,13 +666,13 @@ impl ClientMenu {
                         job.wrap = egui::text::TextWrapping::truncate_at_width((0.45 * (r.width() - (x - r.left()))).max(3.0 * size));
                         let g = painter.ctx().fonts_mut(|f| f.layout_job(job));
                         right_x -= g.size().x;
-                        painter.galley(egui::pos2(right_x, r.center().y - g.size().y / 2.0), g, INK_DIM);
+                        isorun_ui::crypt::ink(&painter, egui::pos2(right_x, r.center().y - g.size().y / 2.0), g, INK_DIM);
                         right_x -= 0.6 * size;
                     }
                     let mut job = egui::text::LayoutJob::simple_singleline(row.label.clone(), mono.clone(), colour);
                     job.wrap = egui::text::TextWrapping::truncate_at_width((right_x - x).max(size));
                     let g = painter.ctx().fonts_mut(|f| f.layout_job(job));
-                    painter.galley(egui::pos2(x, r.center().y - g.size().y / 2.0), g, colour);
+                    isorun_ui::crypt::ink(&painter, egui::pos2(x, r.center().y - g.size().y / 2.0), g, colour);
                     if hovered(r) && ctx.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
                         self.focus = i;
                     }
@@ -688,7 +692,7 @@ impl ClientMenu {
         if any_hint && !matches!(self.kind, Kind::Palette { .. }) {
             let hint = self.rows.get(self.focus).and_then(|r| r.sub.clone()).unwrap_or_default();
             let g = painter.layout(hint, small.clone(), INK_DIM, width - 2.0 * pad);
-            painter.galley(egui::pos2(rect.left() + pad, fy + 0.2 * rem), g, INK_DIM);
+            isorun_ui::crypt::ink(&painter, egui::pos2(rect.left() + pad, fy + 0.2 * rem), g, INK_DIM);
             fy += hint_h;
         }
         if keyboard {
@@ -756,7 +760,7 @@ fn tab_strip(
             tiles.paint_id(painter, id, egui::Rect::from_min_size(egui::pos2(x, r.center().y - icon / 2.0), egui::vec2(icon, icon)));
         }
         if labels(i) {
-            painter.galley(egui::pos2(x + icon + 0.35 * size, r.center().y - g.size().y / 2.0), g, colour);
+            isorun_ui::crypt::ink(&painter, egui::pos2(x + icon + 0.35 * size, r.center().y - g.size().y / 2.0), g, colour);
         }
         if *on {
             painter.line_segment([egui::pos2(r.left(), r.bottom()), egui::pos2(r.right(), r.bottom())], egui::Stroke::new(2.0, GOLD_BRIGHT));

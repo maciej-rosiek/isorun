@@ -195,7 +195,7 @@ impl Overlays {
         let landscape = screen.w() > screen.h();
         let compact = screen.w() < 640.0 || (screen.w() <= 900.0 && !landscape);
         let u = if screen.compact() { 0.7 * screen.scale } else { screen.hu() };
-        let font = 17.0 * u;
+        let font = 17.0 * u * isorun_ui::theme::text_scale();
         let (main, sub) = grids(p);
         let lit = if top { self.nav.current().map(|f| f.key().to_string()) } else { None };
         let server_sel = p.state.get("button_focus").and_then(|v| v.as_i64());

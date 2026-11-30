@@ -306,7 +306,7 @@ impl Overlays {
             let left = rect.left() + 1.0 + pad_x;
             let mut y = rect.top() + 1.0 + pad_t;
             if let Some(g) = &text_g {
-                p.galley(Pos2::new(left, y), g.clone(), Color32::WHITE);
+                isorun_ui::crypt::ink(&p, Pos2::new(left, y), g.clone(), Color32::WHITE);
                 y += g.size().y + 0.8 * font;
             }
             let inner_w = width - 2.0 - 2.0 * pad_x;
@@ -315,7 +315,7 @@ impl Overlays {
                 let mut x = left + (inner_w - row_w(r, k == 0)) / 2.0;
                 if k == 0 && grid_cols == 0 {
                     if let Some(g) = &lead_g {
-                        p.galley(Pos2::new(x, y + (rh - g.size().y) / 2.0), g.clone(), Color32::WHITE);
+                        isorun_ui::crypt::ink(&p, Pos2::new(x, y + (rh - g.size().y) / 2.0), g.clone(), Color32::WHITE);
                         x += g.size().x + 0.2 * font + gap;
                     }
                 }
@@ -350,7 +350,7 @@ impl Overlays {
                         widgets::keycap(&p, Pos2::new(cx0, cy - s.y / 2.0), k, &cap);
                         cx0 += s.x + 0.5 * chip_font;
                     }
-                    p.galley(Pos2::new(cx0, cy - l.label.size().y / 2.0), l.label.clone(), Color32::WHITE);
+                    isorun_ui::crypt::ink(&p, Pos2::new(cx0, cy - l.label.size().y / 2.0), l.label.clone(), Color32::WHITE);
                     if resp.clicked() {
                         clicked = Some(c.hotkey.clone());
                     }
@@ -360,7 +360,7 @@ impl Overlays {
             }
             if let Some(g) = &slot_g {
                 y += 0.7 * font - if grid_cols > 0 { 0.3 * font } else { row_gap };
-                p.galley(Pos2::new(rect.center().x - g.size().x / 2.0, y), g.clone(), Color32::WHITE);
+                isorun_ui::crypt::ink(&p, Pos2::new(rect.center().x - g.size().x / 2.0, y), g.clone(), Color32::WHITE);
             }
         });
         let _ = TERM_COLOURS;

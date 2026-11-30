@@ -259,7 +259,7 @@ impl Overlays {
             let left = rect.left() + 1.0 + pad_x;
             // title
             let ty = rect.top() + 1.0 + pad_y;
-            p.galley(Pos2::new(left, ty + (title_h - 1.0 - 2.0 * pad_y - title_g.size().y) / 2.0), title_g.clone(), base.colour);
+            isorun_ui::crypt::ink(&p, Pos2::new(left, ty + (title_h - 1.0 - 2.0 * pad_y - title_g.size().y) / 2.0), title_g.clone(), base.colour);
             if tp.is_some() {
                 // the filter's field beside its prompt (`.popup .title input.text`)
                 let fx = left + title_g.size().x + 0.6 * font;
@@ -268,7 +268,7 @@ impl Overlays {
                 p.rect_stroke(frect, 0.0, egui::Stroke::new(1.0, hex(0x444444)), egui::StrokeKind::Inside);
                 let g = rich::galley(ui.ctx(), rich::plain(field.as_deref().unwrap_or(""), &base.clone().colour(Color32::WHITE), 0.0));
                 let tp0 = Pos2::new(frect.left() + 0.4 * font, frect.center().y - g.size().y / 2.0);
-                p.galley(tp0, g.clone(), Color32::WHITE);
+                isorun_ui::crypt::ink(&p, tp0, g.clone(), Color32::WHITE);
                 let caret = Rect::from_min_size(Pos2::new(tp0.x + g.size().x + 1.0, tp0.y), Vec2::new(1.0, g.size().y));
                 p.rect_filled(caret, 0.0, Color32::WHITE);
                 if soft {
@@ -301,7 +301,7 @@ impl Overlays {
                     tiles::paint(cx.tiles, &bp, &row.tiles, tiles::square(x, r.center().y, 32.0));
                     x += 32.0 + gap;
                 }
-                bp.galley(Pos2::new(x, r.center().y - row.galley.size().y / 2.0), row.galley.clone(), Color32::WHITE);
+                isorun_ui::crypt::ink(&bp, Pos2::new(x, r.center().y - row.galley.size().y / 2.0), row.galley.clone(), Color32::WHITE);
                 let selectable =
                     it.is_some_and(|it| it.level.unwrap_or(2) == 2 && (menu.tag == "use_item" || it.hotkeys.as_ref().is_some_and(|h| !h.is_empty()) || arrows));
                 if selectable && body.contains(r.center()) && ui.interact(r.intersect(body), id.with(("row", i)), egui::Sense::click()).clicked() {
@@ -334,7 +334,7 @@ impl Overlays {
                         }
                     }
                 }
-                p.galley(at, g, more_style.colour);
+                isorun_ui::crypt::ink(&p, at, g, more_style.colour);
             }
             if cx.touch && top && !cx.watching {
                 close = frame::touch_close(ui, id.with("close"), rect);

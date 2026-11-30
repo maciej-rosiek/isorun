@@ -17,10 +17,37 @@ pub const GOLD: Color32 = Color32::from_rgb(0xd1, 0xbd, 0x8f);
 pub const GOLD_BRIGHT: Color32 = Color32::from_rgb(0xe8, 0xdc, 0xc0);
 /// `--ink`, `--ink-dim`: text.
 pub const INK: Color32 = Color32::from_rgb(0xd9, 0xcf, 0xb8);
-pub const INK_DIM: Color32 = Color32::from_rgb(0x8f, 0x88, 0x7a);
+pub const INK_DIM: Color32 = Color32::from_rgb(0xae, 0xa6, 0x95);
 
 /// The body text's size at a UI scale of 1 (`font-size: 15px`).
 pub const TEXT_PX: f32 = 15.0;
+
+/// The "Text size" setting's default: the pixel faces read best a step larger than the web
+/// build's 15px.
+pub const DEFAULT_TEXT_SCALE: f32 = 1.15;
+
+static TEXT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The "Text size" setting: how much larger the text of the menus, popups and the front end is
+/// drawn, on top of the UI scale (their panels grow with it, as they are measured in `rem`).
+pub fn text_scale() -> f32 {
+    match TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => DEFAULT_TEXT_SCALE,
+        bits => f32::from_bits(bits),
+    }
+}
+
+/// Set the "Text size" (the settings do, at start and when it changes).
+pub fn set_text_scale(v: f32) {
+    let v = if v.is_finite() && v > 0.2 { v } else { DEFAULT_TEXT_SCALE };
+    TEXT_SCALE.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `1rem` of the menus, popups and front end at UI scale `ui_scale`: `TEXT_PX` times the UI
+/// scale times the text size.
+pub fn rem(ui_scale: f32) -> f32 {
+    TEXT_PX * ui_scale * text_scale()
+}
 
 /// egui's visuals in the web build's colours.
 pub fn install(ctx: &egui::Context) {

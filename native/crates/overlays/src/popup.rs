@@ -952,7 +952,7 @@ impl Overlays {
                             tiles::paint(cx.tiles, &pt, tiles, tiles::square(x, cy, *tile_px));
                             x += tile_px + 0.6 * font;
                         }
-                        pt.galley(Pos2::new(x, cy - g.size().y / 2.0), g.clone(), st.colour);
+                        isorun_ui::crypt::ink(&pt, Pos2::new(x, cy - g.size().y / 2.0), g.clone(), st.colour);
                         widgets::rule(&pt, rect.left() + 1.0..=rect.right() - 1.0, y + h - 1.0, rule);
                     }
                     L::Body(_, b) => {
@@ -966,11 +966,13 @@ impl Overlays {
                         let top_y = y + pad_y - off;
                         for item in &b.items {
                             match item {
-                                Laid::Galley { at, g } if *at >= 0.0 => bp.galley(Pos2::new(left, top_y + at), g.clone(), st.colour),
-                                Laid::Galley { at, g } => bp.galley(Pos2::new(left + inner - g.size().x, top_y + (-at - 1.0)), g.clone(), st.colour),
+                                Laid::Galley { at, g } if *at >= 0.0 => isorun_ui::crypt::ink(&bp, Pos2::new(left, top_y + at), g.clone(), st.colour),
+                                Laid::Galley { at, g } => {
+                                    isorun_ui::crypt::ink(&bp, Pos2::new(left + inner - g.size().x, top_y + (-at - 1.0)), g.clone(), st.colour)
+                                }
                                 Laid::Spells { at, rows, label } => {
                                     if let Some((ly, g)) = label {
-                                        bp.galley(Pos2::new(left, top_y + ly), g.clone(), st.colour);
+                                        isorun_ui::crypt::ink(&bp, Pos2::new(left, top_y + ly), g.clone(), st.colour);
                                     }
                                     let _ = at;
                                     let half = inner / 2.0;
@@ -984,12 +986,12 @@ impl Overlays {
                                             tiles::paint(cx.tiles, &bp, std::slice::from_ref(t), tiles::square(x, rr.center().y, 32.0));
                                             x += 32.0 + 0.3 * font;
                                         }
-                                        bp.galley(Pos2::new(x, rr.center().y - r.title.size().y / 2.0), r.title.clone(), st.colour);
+                                        isorun_ui::crypt::ink(&bp, Pos2::new(x, rr.center().y - r.title.size().y / 2.0), r.title.clone(), st.colour);
                                         let mut rx = rr.right();
                                         for g in [&r.range, &r.effect] {
                                             if g.size().x > 0.0 {
                                                 rx -= g.size().x;
-                                                bp.galley(Pos2::new(rx, rr.center().y - g.size().y / 2.0), (*g).clone(), st.colour);
+                                                isorun_ui::crypt::ink(&bp, Pos2::new(rx, rr.center().y - g.size().y / 2.0), (*g).clone(), st.colour);
                                                 rx -= 0.3 * font;
                                             }
                                         }
@@ -1028,7 +1030,7 @@ impl Overlays {
                                 clicked.push(vec![cm::input(key)]);
                             }
                         }
-                        pt.galley(at, g.clone(), hex(0xaaaaaa));
+                        isorun_ui::crypt::ink(&pt, at, g.clone(), hex(0xaaaaaa));
                     }
                     L::Foot(g, stop, plain) => {
                         widgets::rule(&pt, rect.left() + 1.0..=rect.right() - 1.0, y, rule);
@@ -1053,7 +1055,7 @@ impl Overlays {
                                 }
                             }
                         }
-                        pt.galley(at, g.clone(), hex(0xaaaaaa));
+                        isorun_ui::crypt::ink(&pt, at, g.clone(), hex(0xaaaaaa));
                         if stop.is_some() && ui.interact(r, id.with("pane"), egui::Sense::click()).clicked() {
                             clicked.push(vec![cm::input("!")]);
                         }
@@ -1151,7 +1153,7 @@ impl Overlays {
         frame::layer(ctx, egui::Id::unique("isorun-dialog"), rect, |ui, _| {
             let p = ui.painter().clone();
             widgets::paint_panel(&p, rect, &frame::look(dock));
-            p.galley(rect.min + Vec2::splat(pad), g.clone(), st.colour);
+            isorun_ui::crypt::ink(&p, rect.min + Vec2::splat(pad), g.clone(), st.colour);
             let mut x = rect.left() + pad;
             let y = rect.top() + pad + g.size().y + 0.3 * font;
             for (i, (label, _)) in buttons.iter().enumerate() {

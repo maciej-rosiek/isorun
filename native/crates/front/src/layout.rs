@@ -35,7 +35,7 @@ impl Metrics {
         let (w, h) = (rect.width(), rect.height());
         let cw = ((w / 59.0).max(h / (32.0 * 1.45))).ceil().clamp(11.0, 18.0);
         Metrics {
-            rem: 15.0 * ui_scale,
+            rem: isorun_ui::theme::rem(ui_scale),
             w,
             h,
             phone: w <= 600.0,

@@ -54,6 +54,7 @@ pub fn default_surface_detail() -> &'static str {
 pub fn defaults() -> Settings {
     let v = json!({
         "uiScale": 1,
+        "textSize": 1.15,
         "confirmStairs": false,
         "minimap": "auto",
         "minimapTiles": 19,
@@ -122,6 +123,7 @@ pub fn from_stored(saved: &Value) -> Settings {
     keep(&mut s, "minimap", &|v| matches!(v.as_str(), Some("auto" | "on" | "off")));
     keep(&mut s, "frameRate", &|v| v.as_str() == Some("off") || v.as_f64().is_some_and(|x| x.is_finite() && x >= 10.0));
     keep(&mut s, "uiScale", &|v| v.as_f64().is_some_and(|x| x.is_finite() && x > 0.2 && x < 4.0));
+    keep(&mut s, "textSize", &|v| v.as_f64().is_some_and(|x| x.is_finite() && x > 0.5 && x < 3.0));
     s
 }
 
@@ -198,6 +200,11 @@ pub fn bool_of(s: &Settings, key: &str) -> bool {
 pub fn apply_text_font(ctx: &egui::Context, s: &Settings) {
     let face = if bool_of(s, "pixelFont") { isorun_ui::fonts::TextFont::Tiny5 } else { isorun_ui::fonts::TextFont::Pixelify };
     isorun_ui::fonts::set_text_font(ctx, face);
+}
+
+/// The "Text size" setting on the menus' and popups' `rem` (`isorun_ui::theme::rem`).
+pub fn apply_text_size(s: &Settings) {
+    isorun_ui::theme::set_text_scale(num_of(s, "textSize") as f32);
 }
 
 /// The UI scale: the size of the HUD, menus and messages.
@@ -401,6 +408,7 @@ pub fn rows() -> Vec<SettingRow> {
         }),
         row("Interface", "HUD", "hud", strs(&["dock", "classic"]), "Dock: health and magic bars, quick slots and a button for every screen along the foot of the screen, all usable with the mouse and the pad. Classic: the WebTiles panes, as the official client lays them out.", |v| if v.as_str() == Some("dock") { "Dock".into() } else { "Classic".into() }),
         row("Interface", "UI scale", "uiScale", nums(&[1.0, 1.15, 1.3, 1.5, 0.85]), "The size of the HUD, menus and messages.", |v| format!("{}%", (v.as_f64().unwrap_or(1.0) * 100.0).round())),
+        row("Interface", "Text size", "textSize", nums(&[1.15, 1.3, 1.5, 1.0]), "The size of the text in the menus, popups and screens, on top of the UI scale: their panels grow to hold it.", |v| format!("{}%", (v.as_f64().unwrap_or(1.15) * 100.0).round())),
         row("Interface", "Minimap", "minimap", strs(&["auto", "on", "off"]), "The small map of the level around you in the corner. Auto hides it on a small screen (a phone's), where it covers the view, and shows it on a bigger one. The level map (X) is there either way.", |v| match v.as_str() {
             Some("on") => "On".into(),
             Some("off") => "Off".into(),
