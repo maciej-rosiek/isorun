@@ -69,8 +69,7 @@ fn checkout_install() -> Option<Install> {
         return None;
     }
     let commit = std::fs::read_to_string(engine.join(".work/stable.commit")).ok()?.trim().to_string();
-    let info: Value =
-        std::fs::read_to_string(engine.join("dist/stable/engine.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let info: Value = std::fs::read_to_string(engine.join("dist/stable/engine.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
     let crawl_version = info.get("version").and_then(Value::as_str).unwrap_or("0.34").to_string();
     Some(Install { dir: source.clone(), crawl, gamedata: source.join("webserver/game_data/static"), build: Build { version: commit, crawl_version } })
 }
@@ -462,8 +461,8 @@ pub(super) fn launch(b: &Build, user: &str, extra: Vec<String>, rc: &str, wake: 
             #[cfg(not(any(target_os = "linux", target_os = "android")))]
             unreachable!()
         } else {
-            let socket = std::os::unix::net::UnixDatagram::bind(run_dir.join("srv.sock"))
-                .map_err(|e| format!("socket {}: {e}", run_dir.join("srv.sock").display()))?;
+            let socket =
+                std::os::unix::net::UnixDatagram::bind(run_dir.join("srv.sock")).map_err(|e| format!("socket {}: {e}", run_dir.join("srv.sock").display()))?;
             (socket, Peer::Path(crawl_sock.clone()), crawl_sock.display().to_string())
         };
         let _ = socket.set_write_timeout(Some(Duration::from_secs(2)));
