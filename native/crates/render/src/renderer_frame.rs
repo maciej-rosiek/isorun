@@ -49,14 +49,20 @@ impl IsoRenderer {
                 continue;
             }
             let Some(at) = impact.at.or_else(|| self.actors.cell_of(impact.id)) else { continue };
-            let kind = if impact.action == ActorAction::Death {
-                ImpactKind::Death
-            } else if impact.id == PLAYER_ACTOR {
-                ImpactKind::Hurt
-            } else {
-                ImpactKind::Hit
+            let floor = |x: i32, y: i32| ground_floor(scene, x, y);
+            let stop = match impact.action {
+                ActorAction::Glow(glow) => {
+                    self.combat.glow(glow, at);
+                    0.0
+                }
+                ActorAction::Block => self.combat.block(at, impact.from),
+                ActorAction::Death => self.combat.impact(ImpactKind::Death, Element::Physical, at, impact.from, &floor),
+                ActorAction::Hit(element) => {
+                    let kind = if impact.id == PLAYER_ACTOR { ImpactKind::Hurt } else { ImpactKind::Hit };
+                    self.combat.impact(kind, element, at, impact.from, &floor)
+                }
+                ActorAction::Attack | ActorAction::Miss => 0.0,
             };
-            let stop = self.combat.impact(kind, at, impact.from, &|x, y| ground_floor(scene, x, y));
             self.stop_until = self.stop_until.max(now + stop);
         }
     }
@@ -126,9 +132,9 @@ impl IsoRenderer {
         let mut lights = [LightUniform::default(); MAX_LIGHTS];
         let spec = self.lights.torch;
         let colour = linear(spec.colour);
-        if let Some((p, intensity)) = self.combat.light() {
+        if let Some((p, intensity, colour)) = self.combat.light() {
             let vp = (view * p.extend(1.0)).truncate();
-            let c = linear(0xffd8a8);
+            let c = linear(colour);
             lights[TORCH_LIGHTS] = LightUniform { position: [vp.x, vp.y, vp.z, 4.0], colour: [c[0] * intensity, c[1] * intensity, c[2] * intensity, 1.0], world: [p.x, p.y, p.z, 0.0] };
         }
         let features = &self.features;

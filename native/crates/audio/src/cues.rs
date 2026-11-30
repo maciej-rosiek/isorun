@@ -2,6 +2,7 @@
 //! sound, a fight to its cues, hearing by distance and the side of the screen, and the music and
 //! the beds a place calls for.
 
+use isorun_scene::{Element, Glow};
 use once_cell::sync::Lazy;
 use regex::Regex;
 
@@ -19,14 +20,19 @@ pub enum Fighter {
 }
 
 /// What a fight message shows, as `combat.ts` reads it from the message lines: `Attack` swings
-/// `by` at the cell `at`; `Hit`, `Miss` and `Death` land on `on`, struck from `from`. The
-/// sounds need no more than this (a hit's strength and amount are the damage numbers' business).
+/// `by` at the cell `at`; `Hit`, `Miss`, `Block` and `Death` land on `on`, struck from `from`;
+/// `Element` is what a hit on `on` was made of, when it was more than steel; `Glow` a spell's
+/// mark on `on`. The sounds need no more than this (a hit's strength and amount are the damage
+/// numbers' business).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CombatEvent {
     Attack { by: Fighter, at: Cell },
     Hit { on: Fighter, from: Option<Cell> },
     Miss { on: Fighter, from: Option<Cell> },
+    Block { on: Fighter, from: Option<Cell> },
     Death { on: Fighter, from: Option<Cell> },
+    Element { on: Fighter, element: Element },
+    Glow { on: Fighter, glow: Glow },
 }
 
 /// A sound a fight asks for, when the blow shows on the screen and `after` seconds more; `at`
@@ -172,6 +178,31 @@ pub fn cues_for_combat(event: &CombatEvent, cell_of: impl Fn(Fighter) -> Option<
         }
         CombatEvent::Hit { on: Fighter::Player, .. } => vec![Cue::new(SoundName::Hurt), Cue::new(SoundName::Hit).gain(0.6)],
         CombatEvent::Hit { on, .. } => vec![Cue::new(SoundName::Hit).at(cell_of(on))],
+        // a shield's knock: the heavy blow, quiet, and the whoosh of the blow turned aside
+        CombatEvent::Block { on, .. } => {
+            let at = if on == Fighter::Player { None } else { cell_of(on) };
+            vec![Cue::new(SoundName::HitHeavy).at(at).gain(0.45), Cue::new(SoundName::Miss).at(at).gain(0.5).after(0.04)]
+        }
+        // a brand's or a spell's element rings under the blow: its school's cast, quiet
+        CombatEvent::Element { on, element } => {
+            let sound = match element {
+                Element::Fire => SoundName::CastFire,
+                Element::Cold => SoundName::CastIce,
+                Element::Drain | Element::Poison | Element::Acid => SoundName::CastDark,
+                Element::Physical => return vec![],
+                Element::Electric | Element::Holy | Element::Magic => SoundName::Cast,
+            };
+            let at = if on == Fighter::Player { None } else { cell_of(on) };
+            vec![Cue::new(sound).at(at).gain(0.35)]
+        }
+        CombatEvent::Glow { on, glow } => {
+            let at = if on == Fighter::Player { None } else { cell_of(on) };
+            match glow {
+                Glow::Blink => vec![Cue::new(SoundName::Cast).at(at).gain(0.5)],
+                Glow::Debuff => vec![Cue::new(SoundName::CastDark).at(at).gain(0.4)],
+                Glow::Heal | Glow::Buff => vec![],
+            }
+        }
     }
 }
 

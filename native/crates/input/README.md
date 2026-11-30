@@ -24,7 +24,7 @@ the pointer and touch handlers). The game screen only wires it.
 | `cell_menu`, `cell_info` | `cell_menu_rows`, `cell_details`, and `CellMenu` (the egui widget a long press opens) |
 | `osk` | `Osk` (the pad's on-screen keyboard: ops to `OskEdit`s), `OskText`, `Osk::show` (egui) |
 | `back_button` | `BackButton` over a `History` (`WebHistory` on wasm32); `back_pressed` for Android's Back |
-| `combat` | `combat_events(lines, scene, monsters, unseen)`: the fight in the message lines (a monster out of sight, "something", on the cell the player struck at); `lines_since(lines, last, turn)` with `LastLine::newest` (found where it stood, by text, turn and channel, not `marker`) |
+| `combat` | `CombatReader::read(lines, scene, monsters, struck, now)` (and `combat_events` for one read): the fight in the message lines: blows, misses, blocks, deaths, each hit's element (brands folded into the blow before them, spells by their result lines), spells that are no blow (`Glow`), " xN" repeats; a pack's blows go round the monsters within reach, the player's to the one struck at, and a death to a monster that left the map a moment before falls where it stood; `lines_since(lines, last_seq)` by each line's `seq` |
 | `action_tabs`, `command_menu`, `map_hold`, `pack_tabs`, `focus` | as in the web build |
 
 ## Wiring it into the game screen

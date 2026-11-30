@@ -5,6 +5,7 @@ use crate::gpu::{Blend, Gpu};
 use crate::lights::CombatSettings;
 use crate::particles::{Instance, ParticleBatch, ParticleShared};
 use glam::{Mat4, Quat, Vec3};
+use isorun_scene::{Element, Glow};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImpactKind {
@@ -33,7 +34,7 @@ fn spec(kind: ImpactKind) -> Spec {
 }
 
 const MAX_DROPS: usize = 256;
-const MAX_SPARKS: usize = 128;
+const MAX_SPARKS: usize = 320;
 const MAX_SPLATS: usize = 160;
 const GRAVITY: f32 = 9.8;
 const SPARK_GRAVITY: f32 = 3.0;
@@ -51,6 +52,39 @@ const SHAKE_ROLL: f32 = 1.5 * std::f32::consts::PI / 180.0;
 const SHAKE_FREQUENCY: f32 = 31.0;
 const PUNCH_ZOOM: f32 = 0.05;
 const LIGHT_INTENSITY: f32 = 10.0;
+/// The flash of a plain blow.
+const BLOW_LIGHT: u32 = 0xffd8a8;
+/// The sparks off a shield: gold, flying back at the attacker.
+const BLOCK_COLOUR: u32 = 0xffd36a;
+const BLOCK_SPARKS: f32 = 16.0;
+/// The sparks of an element on top of a blow's own.
+const ELEMENT_SPARKS: f32 = 22.0;
+/// The motes of a spell's glow, around and over the actor.
+const GLOW_MOTES: usize = 30;
+
+/// The colour of an element's sparks and flash.
+fn element_colour(e: Element) -> Option<u32> {
+    match e {
+        Element::Physical => None,
+        Element::Fire => Some(0xff8a2a),
+        Element::Cold => Some(0xa8e8ff),
+        Element::Electric => Some(0xc8d4ff),
+        Element::Poison => Some(0x8cff4a),
+        Element::Acid => Some(0xd8ff30),
+        Element::Drain => Some(0xa04dff),
+        Element::Holy => Some(0xfff0a0),
+        Element::Magic => Some(0xd070ff),
+    }
+}
+
+fn glow_colour(g: Glow) -> u32 {
+    match g {
+        Glow::Heal => 0x6cff8a,
+        Glow::Buff => 0xffd25a,
+        Glow::Debuff => 0x9a5cff,
+        Glow::Blink => 0x9ad8ff,
+    }
+}
 
 /// A small generator for the effects' scatter: it need not be Math.random, only look random.
 #[derive(Clone, Debug)]
@@ -78,6 +112,10 @@ struct Particle {
     age: f32,
     life: f32,
     size: f32,
+    /// its own colour, 0xRRGGBB; 0 takes its batch's
+    tint: u32,
+    /// how fast it falls: below 0 it rises, as a flame's spark
+    gravity: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -115,6 +153,7 @@ pub struct CombatLayer {
     time: f32,
     rng: Rng,
     colour_set: Option<u32>,
+    light_colour: u32,
 }
 
 impl CombatLayer {
@@ -151,6 +190,7 @@ impl CombatLayer {
             time: 0.0,
             rng: Rng::new(0x5eed_1234),
             colour_set: None,
+            light_colour: BLOW_LIGHT,
         }
     }
 
@@ -165,8 +205,9 @@ impl CombatLayer {
     }
 
     /// Spill blood and sparks at `at`, away from the attacker at `from`, flash a light and shake the
-    /// camera. Returns how many seconds the actors stop.
-    pub fn impact(&mut self, kind: ImpactKind, at: (i32, i32), from: Option<(i32, i32)>, floor: &dyn Fn(i32, i32) -> bool) -> f64 {
+    /// camera; a blow of an element throws its sparks too and flashes its colour. Returns how many
+    /// seconds the actors stop.
+    pub fn impact(&mut self, kind: ImpactKind, element: Element, at: (i32, i32), from: Option<(i32, i32)>, floor: &dyn Fn(i32, i32) -> bool) -> f64 {
         let s = spec(kind);
         let CombatSettings { gore, flash, shake, hit_stop, .. } = self.settings;
         let origin = Vec3::new(at.0 as f32 + 0.5, IMPACT_HEIGHT, at.1 as f32 + 0.5);
@@ -182,7 +223,7 @@ impl CombatLayer {
             v.y = self.rng.range(0.8, 2.6);
             if self.drops.len() < MAX_DROPS {
                 let size = self.rng.range(0.035, 0.075);
-                self.drops.push(Particle { position: origin, velocity: v, age: 0.0, life: f32::INFINITY, size });
+                self.drops.push(Particle { position: origin, velocity: v, age: 0.0, life: f32::INFINITY, size, tint: 0, gravity: GRAVITY });
             }
         }
         for _ in 0..(s.sparks * flash.min(1.0)).round() as usize {
@@ -191,7 +232,7 @@ impl CombatLayer {
             v -= away * 1.5;
             if self.sparks.len() < MAX_SPARKS {
                 let (life, size) = (self.rng.range(0.12, 0.28), self.rng.range(0.02, 0.04));
-                self.sparks.push(Particle { position: origin, velocity: v, age: 0.0, life, size });
+                self.sparks.push(Particle { position: origin, velocity: v, age: 0.0, life, size, tint: 0, gravity: SPARK_GRAVITY });
             }
         }
         if s.pool > 0.0 && gore > 0.0 && floor(at.0, at.1) {
@@ -201,7 +242,90 @@ impl CombatLayer {
         self.punch = (self.punch + s.punch * shake).min(1.0);
         self.light_amount = s.light * flash;
         self.light_at = Vec3::new(origin.x, IMPACT_HEIGHT + 0.3, origin.z);
+        self.light_colour = BLOW_LIGHT;
+        if let Some(tint) = element_colour(element) {
+            self.element_sparks(element, tint, origin, (ELEMENT_SPARKS * flash.min(1.0)).round() as usize);
+            self.light_colour = tint;
+            self.light_amount = self.light_amount.max(flash);
+        }
         (hit_stop * s.stop) as f64
+    }
+
+    /// An element's sparks out of a blow at `origin`, each moving as its stuff does: a flame's
+    /// rise, frost's slow fall, lightning's short darts, poison's and acid's drips, magic's drift.
+    fn element_sparks(&mut self, element: Element, tint: u32, origin: Vec3, count: usize) {
+        let count = if element == Element::Electric { count * 3 / 2 } else { count };
+        for _ in 0..count {
+            let r = &mut self.rng;
+            let around = Vec3::new(r.range(-1.0, 1.0), 0.0, r.range(-1.0, 1.0)).normalize_or_zero();
+            let (velocity, life, size, gravity) = match element {
+                Element::Fire => (around * r.range(0.6, 1.8) + Vec3::Y * r.range(1.2, 3.0), r.range(0.35, 0.7), r.range(0.05, 0.09), -2.5),
+                Element::Cold => (around * r.range(0.5, 1.6) + Vec3::Y * r.range(0.4, 1.8), r.range(0.5, 0.9), r.range(0.05, 0.08), 5.0),
+                Element::Electric => (
+                    Vec3::new(r.range(-1.0, 1.0), r.range(-0.6, 1.0), r.range(-1.0, 1.0)).normalize_or_zero() * r.range(4.0, 7.5),
+                    r.range(0.07, 0.16),
+                    r.range(0.015, 0.03),
+                    0.0,
+                ),
+                Element::Poison | Element::Acid => (around * r.range(0.4, 1.2) + Vec3::Y * r.range(1.0, 2.4), r.range(0.5, 0.9), r.range(0.05, 0.09), 9.0),
+                _ => (around * r.range(0.3, 1.0) + Vec3::Y * r.range(0.6, 1.6), r.range(0.6, 1.0), r.range(0.045, 0.075), -1.0),
+            };
+            if self.sparks.len() < MAX_SPARKS {
+                self.sparks.push(Particle { position: origin, velocity, age: 0.0, life, size, tint, gravity });
+            }
+        }
+    }
+
+    /// A blow turned on a shield at `at`: gold sparks back at the attacker on `from`, a small jolt,
+    /// no blood. Returns how many seconds the actors stop.
+    pub fn block(&mut self, at: (i32, i32), from: Option<(i32, i32)>) -> f64 {
+        let CombatSettings { flash, shake, hit_stop, .. } = self.settings;
+        let origin = Vec3::new(at.0 as f32 + 0.5, IMPACT_HEIGHT + 0.1, at.1 as f32 + 0.5);
+        let back = match from {
+            Some(f) => Vec3::new((f.0 - at.0) as f32, 0.0, (f.1 - at.1) as f32).normalize_or_zero(),
+            None => Vec3::ZERO,
+        };
+        for _ in 0..(BLOCK_SPARKS * flash.min(1.0)).round() as usize {
+            let r = &mut self.rng;
+            let velocity = (back * r.range(2.0, 4.0) + Vec3::new(r.range(-1.5, 1.5), r.range(0.5, 2.5), r.range(-1.5, 1.5))) * r.range(0.8, 1.2);
+            let (life, size) = (r.range(0.15, 0.35), r.range(0.035, 0.055));
+            if self.sparks.len() < MAX_SPARKS {
+                self.sparks.push(Particle { position: origin, velocity, age: 0.0, life, size, tint: BLOCK_COLOUR, gravity: GRAVITY });
+            }
+        }
+        self.trauma = (self.trauma + 0.15 * shake).min(1.0);
+        self.light_amount = 0.6 * flash;
+        self.light_at = Vec3::new(origin.x, IMPACT_HEIGHT + 0.3, origin.z);
+        self.light_colour = BLOCK_COLOUR;
+        (hit_stop * 0.5) as f64
+    }
+
+    /// A spell's mark on whoever stands on `at`: motes around them that rise for a heal or a
+    /// haste, sink for a slow or a sleep, and burst out for a blink, with a glow of their colour.
+    pub fn glow(&mut self, glow: Glow, at: (i32, i32)) {
+        let flash = self.settings.flash;
+        let tint = glow_colour(glow);
+        let centre = Vec3::new(at.0 as f32 + 0.5, 0.0, at.1 as f32 + 0.5);
+        for i in 0..GLOW_MOTES {
+            let r = &mut self.rng;
+            let angle = i as f32 / GLOW_MOTES as f32 * std::f32::consts::TAU + r.range(-0.2, 0.2);
+            let ring = Vec3::new(angle.cos(), 0.0, angle.sin());
+            let (position, velocity, life, gravity) = match glow {
+                Glow::Heal => (centre + ring * r.range(0.2, 0.4) + Vec3::Y * r.range(0.05, 0.5), Vec3::Y * r.range(0.4, 0.9), r.range(0.8, 1.3), -0.6),
+                Glow::Buff => {
+                    (centre + ring * r.range(0.25, 0.4) + Vec3::Y * r.range(0.0, 0.3), ring * 0.3 + Vec3::Y * r.range(1.2, 2.2), r.range(0.5, 0.8), -1.5)
+                }
+                Glow::Debuff => (centre + ring * r.range(0.15, 0.35) + Vec3::Y * r.range(0.9, 1.3), Vec3::Y * -r.range(0.2, 0.5), r.range(0.8, 1.2), 0.6),
+                Glow::Blink => (centre + Vec3::Y * r.range(0.2, 0.8), ring * r.range(2.0, 3.5), r.range(0.25, 0.45), 0.0),
+            };
+            let size = r.range(0.045, 0.075);
+            if self.sparks.len() < MAX_SPARKS {
+                self.sparks.push(Particle { position, velocity, age: 0.0, life, size, tint, gravity });
+            }
+        }
+        self.light_amount = self.light_amount.max(0.7 * flash);
+        self.light_at = centre + Vec3::Y * (IMPACT_HEIGHT + 0.3);
+        self.light_colour = tint;
     }
 
     fn splat(&mut self, x: f32, z: f32, size: f32, grow: f32) {
@@ -242,7 +366,7 @@ impl CombatLayer {
         }
         for s in &mut self.sparks {
             s.age += dt;
-            s.velocity.y -= SPARK_GRAVITY * dt;
+            s.velocity.y -= s.gravity * dt;
             s.velocity *= (-3.0 * dt).exp();
             s.position += s.velocity * dt;
         }
@@ -279,9 +403,9 @@ impl CombatLayer {
     }
 
     /// The flash of a hit as a light: where, and how bright.
-    pub fn light(&self) -> Option<(Vec3, f32)> {
+    pub fn light(&self) -> Option<(Vec3, f32, u32)> {
         let intensity = self.light_amount * LIGHT_INTENSITY;
-        (intensity > 1e-3).then_some((self.light_at, intensity))
+        (intensity > 1e-3).then_some((self.light_at, intensity, self.light_colour))
     }
 
     pub fn clear(&mut self) {
@@ -318,7 +442,7 @@ fn streaks(list: &[Particle], facing: Quat, right: Vec3, up: Vec3, stretch: f32)
                 rotation,
                 p.position,
             );
-            Instance::new(m, 1.0)
+            Instance::tinted(m, 1.0, p.tint)
         })
         .collect()
 }

@@ -11,19 +11,23 @@ use crate::renderer::{DrawItem, PageRef, Torch};
 use crate::uniforms::DrawUniform;
 use crate::TileSource;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
-use isorun_scene::{Billboard, BillboardKind, Scene, SpriteEffect, TileId, PLAYER_REF};
+use isorun_scene::{Billboard, BillboardKind, Element, Glow, Scene, SpriteEffect, TileId, PLAYER_REF};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The player's actor id.
 pub const PLAYER_ACTOR: i64 = PLAYER_REF;
 
+/// What an actor does in a fight: a hit says what it was made of; a block staggers it without
+/// blood; a glow is a spell's mark on it, with no blow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ActorAction {
     Attack,
-    Hit,
+    Hit(Element),
     Miss,
+    Block,
     Death,
+    Glow(Glow),
 }
 
 pub const STEP_SECONDS: f64 = 0.2;
@@ -45,6 +49,8 @@ const DODGE_TILT: f32 = 0.2;
 const SQUASH: f32 = 0.25;
 const SHAKE_PER_SECOND: f32 = 40.0;
 const DEATH_SECONDS: f64 = 0.9;
+/// A blocked blow pushes the blocker this share of a hit's knockback.
+const BLOCK_RECOIL: f32 = 0.4;
 const DEATH_FLASH_SECONDS: f64 = 0.12;
 const DEATH_FALL_SECONDS: f64 = 0.35;
 const DEATH_KNOCKBACK: f32 = 0.3;
@@ -325,7 +331,8 @@ impl Actor {
         };
         match action {
             ActorAction::Attack if target.is_some() => self.lunge = Some((now, dx, dy)),
-            ActorAction::Hit => self.hit = (now, -dx, -dy),
+            ActorAction::Hit(_) => self.hit = (now, -dx, -dy),
+            ActorAction::Block => self.hit = (now, -dx * BLOCK_RECOIL, -dy * BLOCK_RECOIL),
             ActorAction::Miss => self.dodge = (now, -dy, dx),
             ActorAction::Death => {
                 self.death_start = Some(now);

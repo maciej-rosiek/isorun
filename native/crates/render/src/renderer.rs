@@ -27,7 +27,9 @@ use crate::torch_light::TorchLightMap;
 use crate::uniforms::{DrawBuffer, DrawUniform, FrameUniform, LightUniform, MAX_LIGHTS};
 use crate::{now_seconds, TileSource};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use isorun_scene::{cell_key, has_items_under, key_to_xy, Camera, CellKey, Feature, Scene, SceneCell, SceneCursor, TileId, Visibility, DIR8_DX, DIR8_DY};
+use isorun_scene::{
+    cell_key, has_items_under, key_to_xy, Camera, CellKey, Element, Feature, Scene, SceneCell, SceneCursor, TileId, Visibility, DIR8_DX, DIR8_DY,
+};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -534,7 +536,7 @@ impl IsoRenderer {
             }
             return;
         }
-        let time = self.actors.impact_from(target, self.clock);
+        let time = self.landing_time(action, target);
         if action == ActorAction::Death && id != PLAYER_ACTOR {
             if let Some(cell) = self.actors.cell_of(id) {
                 self.loot.death(cell, time);
@@ -548,8 +550,16 @@ impl IsoRenderer {
     /// something."). It lands when the blow from `from` does, as on an actor, with the impact's
     /// sparks or blood on the cell; its token is shown as any other.
     pub fn act_at(&mut self, action: ActorAction, at: (i32, i32), from: Option<(i32, i32)>, token: Option<u64>) {
-        let time = self.actors.impact_from(from, self.clock);
+        let time = self.landing_time(action, from);
         self.impacts.push(PendingImpact { time, id: NO_ACTOR, action, from, token, at: Some(at) });
+    }
+
+    /// When an action lands: a blow when the attack from `from` reaches it, a spell's glow at once.
+    fn landing_time(&self, action: ActorAction, from: Option<(i32, i32)>) -> f64 {
+        match action {
+            ActorAction::Glow(_) => self.clock,
+            _ => self.actors.impact_from(from, self.clock),
+        }
     }
 
     /// The floor cell under a point of the view, in logical pixels; over a wall, the fog or the

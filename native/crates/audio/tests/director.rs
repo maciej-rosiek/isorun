@@ -36,7 +36,7 @@ fn engine() -> (SoundEngine, ManualClock) {
 }
 
 fn line(text: &str) -> GameMessage {
-    GameMessage { text: text.into(), turn: Some(1), channel: Some(0), marker: None }
+    GameMessage { text: text.into(), turn: Some(1), channel: Some(0), ..Default::default() }
 }
 
 fn scene() -> Scene {

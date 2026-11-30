@@ -4,6 +4,7 @@ use isorun_audio::cues::{
     ambient_levels, cues_for_combat, hearing, heartbeat_delay, mood_for, sound_for_line, sound_for_use, use_kind_of_key, CombatEvent, Fighter, UseKind,
 };
 use isorun_audio::{AmbientLevels, Mood, SoundName};
+use isorun_scene::{Element, Glow};
 
 #[test]
 fn names_the_sound_of_a_message_line() {
@@ -103,6 +104,24 @@ fn a_monster_s_blows_are_heard_from_where_it_stands() {
     assert_eq!((struck[0].sound, struck[0].at), (SoundName::Hit, Some(goblin)));
     assert_eq!((missed_me[0].at, missed_me[0].gain), (None, 1.0));
     assert_eq!((missed_it[0].at, missed_it[0].gain), (Some(goblin), 0.7));
+}
+
+#[test]
+fn a_block_knocks_and_an_element_rings_its_school() {
+    // given
+    let goblin = (3, 4);
+    let cell_of = |_: Fighter| Some(goblin);
+
+    // when
+    let blocked = cues_for_combat(&CombatEvent::Block { on: Fighter::Monster(9), from: Some((0, 0)) }, cell_of);
+    let burned = cues_for_combat(&CombatEvent::Element { on: Fighter::Monster(9), element: Element::Fire }, cell_of);
+    let steel = cues_for_combat(&CombatEvent::Element { on: Fighter::Player, element: Element::Physical }, cell_of);
+    let healed = cues_for_combat(&CombatEvent::Glow { on: Fighter::Player, glow: Glow::Heal }, cell_of);
+
+    // then
+    assert_eq!(blocked.iter().map(|c| (c.sound, c.at)).collect::<Vec<_>>(), vec![(SoundName::HitHeavy, Some(goblin)), (SoundName::Miss, Some(goblin))]);
+    assert_eq!((burned[0].sound, burned[0].at), (SoundName::CastFire, Some(goblin)));
+    assert!(steel.is_empty() && healed.is_empty());
 }
 
 #[test]

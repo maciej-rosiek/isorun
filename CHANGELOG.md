@@ -4,6 +4,11 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- Fights show what a blow was made of: a flaming brand throws fire sparks and a warm flash, frost falls in pale crystals, lightning darts, poison and acid drip, draining and magic drift up in violet; the damage number takes the colour, and the sound of the element rings under the blow.
+- A shield block shows: gold sparks fly back at the attacker, "block" floats up, and a knock sounds, where it used to read as a hit, or as nothing.
+- Spells you see land show on whoever they touch: green motes rise for a heal, gold for haste or might, violet ones sink for a slow, sleep or confusion, and a blink bursts in pale blue.
+- In a fight against several monsters of one name, the right one swings and the right one falls: the blows of a pack go round those beside you, yours go to the one you attacked, and a monster that left the map just before its death message still falls where it stood.
+- A flaming or freezing weapon no longer swings twice on one blow, and "You block the orc's attack" no longer shows as your hit on the orc; a message crawl folds into "x3" plays three times.
 - A white exclamation mark over your character while the messages wait on --more--, so an explore that stopped shows why at a glance.
 - The web page works with no connection: after your first offline game it saves the game's engine on your device, and from then on it opens and plays offline with no internet. Play offline says "ready offline" once it is saved, and how far it is until then.
 - Play offline on the home screen, beside the server's games and Watch: a game on this device with no account switch, and the character waiting in it ("Continue DCSS 0.34 · a level 3 Minotaur Berserker").

@@ -17,6 +17,11 @@ impl Instance {
     pub fn new(model: Mat4, fade: f32) -> Self {
         Instance { model: model.to_cols_array_2d(), extra: [fade, 0.0, 0.0, 0.0] }
     }
+
+    /// One of its own colour, 0xRRGGBB (24 bits, exact in an f32), over its batch's; 0 keeps the batch's.
+    pub fn tinted(model: Mat4, fade: f32, tint: u32) -> Self {
+        Instance { model: model.to_cols_array_2d(), extra: [fade, 0.0, tint as f32, 0.0] }
+    }
 }
 
 const CORNERS: [[f32; 2]; 6] = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];

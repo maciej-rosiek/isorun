@@ -6,9 +6,11 @@ use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
 pub mod bars;
+pub mod effects;
 pub mod motion;
 
 pub use bars::*;
+pub use effects::*;
 pub use motion::*;
 
 pub type TileId = u32;

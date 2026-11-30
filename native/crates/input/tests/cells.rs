@@ -2,10 +2,12 @@
 
 use isorun_input::cell_info::{cell_details, CellDetail, Tone};
 use isorun_input::cell_menu::{cell_menu_rows, CellMenuRun};
-use isorun_input::combat::{combat_events, BlowStrength, CombatEvent, Fighter};
+use isorun_input::combat::{combat_events, BlowStrength, CombatEvent, CombatReader, Fighter};
 use isorun_input::context::{derive_context, Layer, Mode};
 use isorun_input::map_hold::MapHold;
-use isorun_scene::{cell_key, Attitude, Billboard, BillboardKind, CellKind, Feature, Scene, SceneCell, StatusIcon, Threat, UpDown, Visibility, WoundLevel};
+use isorun_scene::{
+    cell_key, Attitude, Billboard, BillboardKind, CellKind, Element, Feature, Glow, Scene, SceneCell, StatusIcon, Threat, UpDown, Visibility, WoundLevel,
+};
 use isorun_webtiles::{initial_state, reduce, GameMessage, GameState, Monster, MouseMode, Phase};
 use serde_json::json;
 use std::collections::HashMap;
@@ -160,7 +162,24 @@ fn scene_with_goblin() -> (Scene, HashMap<i64, Monster>) {
 const P: Fighter = Fighter::Player;
 const G: Fighter = Fighter::Monster(7);
 fn hit(on: Fighter, from: Option<(i32, i32)>, tier: u32, amount: Option<u32>) -> CombatEvent {
-    CombatEvent::Hit { on, from, strength: BlowStrength { tier, amount } }
+    hit_of(on, from, tier, amount, Element::Physical)
+}
+fn hit_of(on: Fighter, from: Option<(i32, i32)>, tier: u32, amount: Option<u32>, element: Element) -> CombatEvent {
+    CombatEvent::Hit { on, from, strength: BlowStrength { tier, amount }, element }
+}
+
+/// Two goblins by the player (ids 7 at (6, 5) and 8 at (4, 5)) and a third far off (9 at (9, 9)).
+fn scene_with_goblins() -> (Scene, HashMap<i64, Monster>) {
+    let (mut scene, mut monsters) = scene_with_goblin();
+    for (id, x, y) in [(8, 4, 5), (9, 9, 9)] {
+        let mut g = Billboard::new(x, y, 0, BillboardKind::Monster, 1.0);
+        g.attitude = Some(Attitude::Hostile);
+        g.ref_id = Some(id);
+        g.name = Some("goblin".into());
+        scene.billboards.push(g);
+        monsters.insert(id, Monster { id: Some(id), name: "goblin".into(), ..Default::default() });
+    }
+    (scene, monsters)
 }
 
 #[test]
@@ -199,7 +218,7 @@ fn plays_a_miss_as_a_swing_and_a_dodge() {
 fn plays_a_monsters_ranged_attack_and_the_missile_that_hits_the_player() {
     let (scene, monsters) = scene_with_goblin();
     let lines = [line("The goblin breathes fire at you."), line("The searing blast hits you!")];
-    assert_eq!(combat_events(&lines, &scene, &monsters, None), vec![CombatEvent::Attack { by: G, at: (5, 5) }, hit(P, None, 1, None)]);
+    assert_eq!(combat_events(&lines, &scene, &monsters, None), vec![CombatEvent::Attack { by: G, at: (5, 5) }, hit_of(P, None, 1, None, Element::Fire)]);
 }
 
 #[test]
@@ -238,6 +257,109 @@ fn reads_how_hard_a_blow_struck_and_the_damage_it_did() {
             hit(P, Some((6, 5)), 0, Some(3))
         ]
     );
+}
+
+#[test]
+fn a_brand_colours_the_blow_before_it_and_swings_no_second_blow() {
+    let (scene, monsters) = scene_with_goblin();
+    let lines = [line("You hit the goblin. You burn the goblin!"), line("The goblin hits you. You are electrocuted!")];
+    assert_eq!(
+        combat_events(&lines, &scene, &monsters, None),
+        vec![
+            CombatEvent::Attack { by: P, at: (6, 5) },
+            hit_of(G, Some((5, 5)), 0, None, Element::Fire),
+            CombatEvent::Attack { by: G, at: (5, 5) },
+            hit_of(P, Some((6, 5)), 0, None, Element::Electric),
+        ]
+    );
+}
+
+#[test]
+fn reads_blocks_and_the_elements_of_spells() {
+    let (scene, monsters) = scene_with_goblin();
+    let lines = [line("You block the goblin's attack."), line("The goblin blocks your attack."), line("You are frozen!"), line("The goblin is drained.")];
+    assert_eq!(
+        combat_events(&lines, &scene, &monsters, None),
+        vec![
+            CombatEvent::Attack { by: G, at: (5, 5) },
+            CombatEvent::Block { on: P, from: Some((6, 5)) },
+            CombatEvent::Attack { by: P, at: (6, 5) },
+            CombatEvent::Block { on: G, from: Some((5, 5)) },
+            hit_of(P, None, 1, None, Element::Cold),
+            hit_of(G, None, 0, None, Element::Drain),
+        ]
+    );
+}
+
+#[test]
+fn a_fire_giants_club_is_no_fire() {
+    let (mut scene, mut monsters) = scene_with_goblin();
+    scene.billboards[0].name = Some("fire giant".into());
+    monsters.get_mut(&7).unwrap().name = "fire giant".into();
+    assert_eq!(combat_events(&[line("The fire giant hits you!")], &scene, &monsters, None)[1], hit(P, Some((6, 5)), 1, None));
+}
+
+#[test]
+fn reads_the_spells_that_are_no_blow() {
+    let (scene, monsters) = scene_with_goblin();
+    let lines = [line("You feel quick."), line("You blink."), line("The goblin is slowed."), line("You feel better.")];
+    assert_eq!(
+        combat_events(&lines, &scene, &monsters, None),
+        vec![
+            CombatEvent::Glow { on: P, glow: Glow::Buff },
+            CombatEvent::Glow { on: P, glow: Glow::Blink },
+            CombatEvent::Glow { on: G, glow: Glow::Debuff },
+            CombatEvent::Glow { on: P, glow: Glow::Heal },
+        ]
+    );
+}
+
+#[test]
+fn a_folded_line_plays_as_often_as_it_says() {
+    let (scene, monsters) = scene_with_goblin();
+    let swing = vec![CombatEvent::Attack { by: P, at: (6, 5) }, hit(G, Some((5, 5)), 0, None)];
+    let twice = [swing.clone(), swing.clone()].concat();
+    assert_eq!(combat_events(&[line("You hit the goblin. x2")], &scene, &monsters, None), twice);
+    assert_eq!(combat_events(&[line("You hit the goblin x2")], &scene, &monsters, None), twice);
+}
+
+#[test]
+fn a_packs_blows_go_round_the_goblins_beside_the_player() {
+    let (scene, monsters) = scene_with_goblins();
+    let lines = [line("The goblin hits you."), line("The goblin hits you."), line("The goblin misses you.")];
+    let by: Vec<Fighter> = combat_events(&lines, &scene, &monsters, None)
+        .into_iter()
+        .filter_map(|e| if let CombatEvent::Attack { by, .. } = e { Some(by) } else { None })
+        .collect();
+    assert_eq!(by, vec![G, Fighter::Monster(8), G]);
+}
+
+#[test]
+fn the_players_blow_goes_to_the_goblin_struck_at_and_its_death_too() {
+    let (scene, monsters) = scene_with_goblins();
+    let lines = [line("You hit the goblin."), line("The goblin dies!")];
+    assert_eq!(
+        combat_events(&lines, &scene, &monsters, Some((4, 5))),
+        vec![
+            CombatEvent::Attack { by: P, at: (4, 5) },
+            hit(Fighter::Monster(8), Some((5, 5)), 0, None),
+            CombatEvent::Death { on: Fighter::Monster(8), from: None }
+        ]
+    );
+}
+
+#[test]
+fn a_death_after_the_monster_left_the_map_falls_where_it_stood() {
+    let (scene, monsters) = scene_with_goblin();
+    let mut reader = CombatReader::default();
+    assert_eq!(reader.read(&[], &scene, &monsters, None, 10.0), vec![]);
+    let gone = Scene { billboards: vec![], ..scene.clone() };
+    let death = [line("You kill the goblin!")];
+    assert_eq!(reader.read(&death, &gone, &monsters, None, 10.5), vec![CombatEvent::Death { on: Fighter::Unseen((6, 5)), from: Some((5, 5)) }]);
+    // remembered only a moment
+    let mut late = CombatReader::default();
+    late.read(&[], &scene, &monsters, None, 10.0);
+    assert_eq!(late.read(&death, &gone, &monsters, None, 13.0), vec![]);
 }
 
 // ---------------------------------------------------------------------------

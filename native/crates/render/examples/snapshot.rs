@@ -116,6 +116,28 @@ fn mark(scene: &mut Scene, (fx, fy, r): (i32, i32, i32), change: impl Fn(&mut Sc
     }
 }
 
+fn action_named(word: &str) -> Option<isorun_render::ActorAction> {
+    use isorun_render::ActorAction as A;
+    Some(match word {
+        "hit" => A::Hit(Element::Physical),
+        "fire" => A::Hit(Element::Fire),
+        "cold" => A::Hit(Element::Cold),
+        "electric" => A::Hit(Element::Electric),
+        "poison" => A::Hit(Element::Poison),
+        "acid" => A::Hit(Element::Acid),
+        "drain" => A::Hit(Element::Drain),
+        "holy" => A::Hit(Element::Holy),
+        "magic" => A::Hit(Element::Magic),
+        "block" => A::Block,
+        "heal" => A::Glow(Glow::Heal),
+        "buff" => A::Glow(Glow::Buff),
+        "debuff" => A::Glow(Glow::Debuff),
+        "blink" => A::Glow(Glow::Blink),
+        "death" => A::Death,
+        _ => return None,
+    })
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let out = args.get(1).cloned().unwrap_or_else(|| "snapshot.png".into());
@@ -203,7 +225,18 @@ fn main() {
     let frames: usize = std::env::var("FRAMES").ok().and_then(|f| f.parse().ok()).unwrap_or(30);
     let start = std::time::Instant::now();
     let (mut encode_ms, mut frame_ms, mut timed) = (0.0, 0.0, 0u32);
+    // `ACT=fire,cold,block,heal`: those blows and glows on the monsters nearest the player, one
+    // each, after the first frame, to see the fight's effects
+    let acts: Vec<isorun_render::ActorAction> = std::env::var("ACT").unwrap_or_default().split(',').filter_map(action_named).collect();
+    let mut nearest: Vec<&Billboard> = scene.billboards.iter().filter(|b| b.kind == BillboardKind::Monster && b.ref_id.is_some()).collect();
+    nearest.sort_by_key(|b| (b.x - scene.player.0).abs().max((b.y - scene.player.1).abs()));
     for i in 0..frames {
+        if i == 1 {
+            for (action, b) in acts.iter().zip(&nearest) {
+                eprintln!("{action:?} on {} at ({}, {})", b.name.as_deref().unwrap_or("?"), b.x, b.y);
+                r.act(b.ref_id.unwrap_or(0), *action, Some(scene.player), None);
+            }
+        }
         camera.update(1.0 / 60.0, scene.player.0, scene.player.1);
         r.follow(&camera);
         let t = std::time::Instant::now();

@@ -14,7 +14,7 @@ struct VertexIn {
     @location(2) m1: vec4<f32>,
     @location(3) m2: vec4<f32>,
     @location(4) m3: vec4<f32>,
-    // x: fade, y: a seed from 0 to 1
+    // x: fade, y: a seed from 0 to 1, z: a colour of its own, 0xRRGGBB (0: the batch's)
     @location(5) extra: vec4<f32>,
 };
 
@@ -26,6 +26,7 @@ struct VertexOut {
     @location(3) uv: vec2<f32>,
     @location(4) fade: f32,
     @location(5) seed: f32,
+    @location(6) @interpolate(flat) tint: f32,
 };
 
 @vertex
@@ -40,6 +41,7 @@ fn vs_particle(v: VertexIn) -> VertexOut {
     out.uv = vec2<f32>(v.corner.x + 0.5, 0.5 - v.corner.y);
     out.fade = v.extra.x;
     out.seed = v.extra.y;
+    out.tint = v.extra.z;
     return out;
 }
 
@@ -71,9 +73,17 @@ fn lambert(in: VertexOut, diffuse: vec3<f32>, face: f32) -> vec3<f32> {
     return light_surface(MODEL_LAMBERT, s);
 }
 
+// A particle's own colour: sRGB bytes to linear, as `lights::linear` does the batch's.
+fn own_colour(tint: f32) -> vec3<f32> {
+    let p = u32(tint);
+    let srgb = vec3<f32>(f32((p >> 16u) & 255u), f32((p >> 8u) & 255u), f32(p & 255u)) / 255.0;
+    return pow(srgb, vec3<f32>(2.2));
+}
+
 @fragment
 fn fs_flat(in: VertexOut) -> FragmentOut {
-    return result(particles.colour.rgb, 1.0, in.normal);
+    let colour = select(particles.colour.rgb, own_colour(in.tint), in.tint > 0.5);
+    return result(colour, 1.0, in.normal);
 }
 
 @fragment

@@ -6,18 +6,22 @@
 use crate::paint::{hex, C};
 use crate::style::{self, Face};
 use egui::{Color32, Painter, Pos2};
+use isorun_scene::Element;
 
 /// The blow the renderer is showing (combat.ts `CombatEvent`, the parts that matter here).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Landing {
     Attack,
-    /// a hit: on the player or not, crawl's "!"s (`tier`), the amount when the line says it
+    /// a hit: on the player or not, crawl's "!"s (`tier`), the amount when the line says it, and
+    /// what it was made of (a number dealt by an element takes its colour)
     Hit {
         on_player: bool,
         tier: u32,
         amount: Option<i64>,
+        element: Element,
     },
     Miss,
+    Block,
     Death {
         on_player: bool,
     },
@@ -30,6 +34,8 @@ pub enum Tone {
     Miss,
     Kill,
     Heal,
+    /// dealt by a brand or a spell of this element
+    Elemental(Element),
 }
 
 /// What floats up over an actor: its text, its colour, how big it is and whether it shakes.
@@ -137,10 +143,14 @@ impl DamageNumbers {
         match e {
             Landing::Attack => {}
             Landing::Miss => self.spawn(at, Floater { text: "miss".into(), tone: Tone::Miss, scale: 0.8, shake: false }, now),
+            Landing::Block => self.spawn(at, Floater { text: "block".into(), tone: Tone::Miss, scale: 0.8, shake: false }, now),
             Landing::Death { on_player: false } => self.spawn(at, Floater { text: "KILL".into(), tone: Tone::Kill, scale: 1.1, shake: false }, now),
             Landing::Death { on_player: true } => {}
-            Landing::Hit { on_player: false, tier, amount } => {
-                if let Some(f) = dealt_floater(tier, amount) {
+            Landing::Hit { on_player: false, tier, amount, element } => {
+                if let Some(mut f) = dealt_floater(tier, amount) {
+                    if f.tone == Tone::Dealt && element != Element::Physical {
+                        f.tone = Tone::Elemental(element);
+                    }
                     self.spawn(at, f, now);
                 }
             }
@@ -216,6 +226,17 @@ fn tone_colour(t: Tone) -> C {
         Tone::Miss => hex(0xa8a49c),
         Tone::Kill => hex(0xffb347),
         Tone::Heal => hex(0x7fe07a),
+        Tone::Elemental(e) => match e {
+            Element::Physical => hex(0xffe9a8),
+            Element::Fire => hex(0xff9a4a),
+            Element::Cold => hex(0x9fdcff),
+            Element::Electric => hex(0xd6dcff),
+            Element::Poison => hex(0x9cf26a),
+            Element::Acid => hex(0xdaf25a),
+            Element::Drain => hex(0xc08aff),
+            Element::Holy => hex(0xfff2b8),
+            Element::Magic => hex(0xe08aff),
+        },
     }
 }
 
@@ -308,18 +329,18 @@ mod tests {
         let mut d = DamageNumbers::default();
         d.health(20, 20, (0, 0), 0.0, true);
         d.health(14, 20, (0, 0), 0.1, true);
-        d.landing(Landing::Hit { on_player: true, tier: 1, amount: None }, (0, 0), 0.2, true);
+        d.landing(Landing::Hit { on_player: true, tier: 1, amount: None, element: Element::Physical }, (0, 0), 0.2, true);
         assert_eq!(d.alive.len(), 1);
         assert_eq!(d.alive[0].f.text, "-6");
         // a blow whose line says how much shows that at once
-        d.landing(Landing::Hit { on_player: true, tier: 1, amount: Some(3) }, (0, 0), 0.3, true);
+        d.landing(Landing::Hit { on_player: true, tier: 1, amount: Some(3), element: Element::Physical }, (0, 0), 0.3, true);
         assert_eq!(d.alive[1].f.text, "-3");
         d.health(11, 20, (0, 0), 0.35, true);
         // a blow the line says did nothing shows "0", never "-0"
-        d.landing(Landing::Hit { on_player: true, tier: 1, amount: Some(0) }, (0, 0), 0.32, true);
+        d.landing(Landing::Hit { on_player: true, tier: 1, amount: Some(0), element: Element::Physical }, (0, 0), 0.32, true);
         assert_eq!(d.alive.last().unwrap().f.text, "0");
         // a blow with no amount and no drop yet waits a moment for one
-        d.landing(Landing::Hit { on_player: true, tier: 1, amount: None }, (0, 0), 0.36, true);
+        d.landing(Landing::Hit { on_player: true, tier: 1, amount: None, element: Element::Physical }, (0, 0), 0.36, true);
         assert_eq!(d.waiting.len(), 0);
         // healing shows at once
         d.health(19, 20, (0, 0), 0.5, true);

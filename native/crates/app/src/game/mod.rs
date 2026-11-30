@@ -30,10 +30,11 @@ use isorun_audio::{AudioFrame, AudioSettings, GameAudio, RendererView, SoundEngi
 use isorun_client::platform::diag;
 use isorun_client::session::{GamedataStatus, Session, SessionEvent};
 use isorun_front::{GameMenus, MenuAction};
+use isorun_hud::damage_numbers::Landing as Shown;
 use isorun_hud::{Hud, HudCommand, HudCx};
 use isorun_input::action_tabs::{action_tab, action_tab_of, ActionTabId, OKAY_THEN, SHOUT_KEY};
 use isorun_input::bindings::{bar_labels, contextual_label, level_map as level_map_action, SeqItem, UiOp};
-use isorun_input::combat::{combat_events, lines_since, monster_cell, CombatEvent, Fighter, LastLine};
+use isorun_input::combat::{lines_since, monster_cell, CombatEvent, CombatReader, Fighter};
 use isorun_input::context::{derive_context, derive_mode, Context, Layer, Mode};
 use isorun_input::gamepad::{pad_key_input, GamepadInput};
 use isorun_input::gamepad_hints::{GamepadHints, HintMode};
@@ -47,7 +48,7 @@ use isorun_overlays::{OverlayCx, Overlays};
 use isorun_render::actors::STEP_SECONDS;
 use isorun_render::{ActorAction, IsoCamera, PLAYER_ACTOR};
 use isorun_render2d::{map_cell_size, minibars, LevelMap, MapTiles, Minimap};
-use isorun_scene::{CursorMode, Scene, SceneCursor};
+use isorun_scene::{CursorMode, Element, Scene, SceneCursor};
 use isorun_ui::tiles::TileIcons;
 use isorun_ui::view3d::View3d;
 use isorun_webtiles::{cm, formatted_string_to_text, GameMessage, GameState, MouseMode, Msgch, Phase, UiState};
@@ -214,7 +215,8 @@ pub struct GameScreen {
     exploring_at_once: bool,
     swung: Option<(i32, i32, f64)>,
     /// the newest message line the fight was read up to, and where it stood in the log
-    last_combat_line: Option<LastLine>,
+    last_combat_seq: u64,
+    combat_reader: CombatReader,
     /// the blows given to the renderer, by token: what lands when each shows
     landings: HashMap<u64, Landing>,
     next_token: u64,
@@ -337,7 +339,8 @@ impl GameScreen {
             travel_delay_sent: None,
             exploring_at_once: false,
             swung: None,
-            last_combat_line: None,
+            last_combat_seq: 0,
+            combat_reader: CombatReader::default(),
             landings: HashMap::new(),
             next_token: 1,
             last_mode: Mode::Lobby,
@@ -359,7 +362,7 @@ impl GameScreen {
             settings_from_system: false,
         };
         // the game's messages so far (the front end's connection carried the lobby): the fight starts from here
-        s.last_combat_line = LastLine::newest(&s.session.state.messages.lines);
+        s.last_combat_seq = s.session.state.messages.last_seq;
         if s.session.gamedata.is_some() && !s.session.loading() {
             s.loading = None;
         }
@@ -1066,86 +1069,69 @@ impl GameScreen {
     fn track_combat(&mut self, now: f64) {
         let st = &self.session.state;
         let lines = &st.messages.lines;
-        let fresh: Vec<GameMessage> = lines_since(lines, self.last_combat_line.as_ref(), st.player.turn).into_iter().cloned().collect();
-        self.last_combat_line = LastLine::newest(lines);
+        let fresh: Vec<GameMessage> = lines_since(lines, self.last_combat_seq).into_iter().cloned().collect();
+        self.last_combat_seq = st.messages.last_seq;
         let scene = self.session.scene.clone();
         self.audio.on_state(st, &scene, &fresh);
+        let events = self.combat_reader.read(&fresh, &scene, &st.map.monsters, self.struck_at(&scene, now), now / 1000.0);
         if fresh.is_empty() {
             return;
         }
         self.parts.overlays.messages(&fresh);
-        let events = combat_events(&fresh, &scene, &st.map.monsters, self.struck_at(&scene, now));
         log::debug!("{} fresh lines, {} fight events", fresh.len(), events.len());
         let width = self.parts.view.rect.width().max(1.0);
         for e in events {
-            let audio_event = match e {
-                CombatEvent::Attack { by, at } => isorun_audio::CombatEvent::Attack { by: fighter(by), at },
-                CombatEvent::Hit { on, from, .. } => isorun_audio::CombatEvent::Hit { on: fighter(on), from },
-                CombatEvent::Miss { on, from } => isorun_audio::CombatEvent::Miss { on: fighter(on), from },
-                CombatEvent::Death { on, from } => isorun_audio::CombatEvent::Death { on: fighter(on), from },
-            };
             let cell_of = |f: Fighter| match f {
                 Fighter::Player => Some(scene.player),
                 Fighter::Monster(id) => monster_cell(&scene, id),
                 Fighter::Unseen(cell) => Some(cell),
             };
-            match e {
-                CombatEvent::Attack { by, at } => {
-                    let own = by == Fighter::Player && self.swung.is_some_and(|(x, y, t)| (x, y) == at && now - t < OWN_SWING_MS);
-                    if own {
-                        continue;
-                    }
-                    let token = self.token();
-                    {
-                        let view = RendererView { renderer: &self.parts.view.renderer, width, animation_speed: self.client_settings.animation_speed };
-                        self.audio.combat(&audio_event, &scene, &view, Some(token));
-                    }
-                    self.act(by, ActorAction::Attack, Some(at), token);
-                }
-                CombatEvent::Hit { on, from, strength } => {
-                    let token = self.token();
-                    if let Some(cell) = cell_of(on) {
-                        self.landings.insert(
-                            token,
-                            (
-                                isorun_hud::damage_numbers::Landing::Hit {
-                                    on_player: on == Fighter::Player,
-                                    tier: strength.tier,
-                                    amount: strength.amount.map(|a| a as i64),
-                                },
-                                cell,
-                            ),
-                        );
-                    }
-                    {
-                        let view = RendererView { renderer: &self.parts.view.renderer, width, animation_speed: self.client_settings.animation_speed };
-                        self.audio.combat(&audio_event, &scene, &view, Some(token));
-                    }
-                    self.act(on, ActorAction::Hit, from, token);
-                }
-                CombatEvent::Miss { on, from } => {
-                    let token = self.token();
-                    if let Some(cell) = cell_of(on) {
-                        self.landings.insert(token, (isorun_hud::damage_numbers::Landing::Miss, cell));
-                    }
-                    {
-                        let view = RendererView { renderer: &self.parts.view.renderer, width, animation_speed: self.client_settings.animation_speed };
-                        self.audio.combat(&audio_event, &scene, &view, Some(token));
-                    }
-                    self.act(on, ActorAction::Miss, from, token);
-                }
-                CombatEvent::Death { on, from } => {
-                    let token = self.token();
-                    if let Some(cell) = cell_of(on) {
-                        self.landings.insert(token, (isorun_hud::damage_numbers::Landing::Death { on_player: on == Fighter::Player }, cell));
-                    }
-                    {
-                        let view = RendererView { renderer: &self.parts.view.renderer, width, animation_speed: self.client_settings.animation_speed };
-                        self.audio.combat(&audio_event, &scene, &view, Some(token));
-                    }
-                    self.act(on, ActorAction::Death, from, token);
+            if let CombatEvent::Attack { by: Fighter::Player, at } = e {
+                if self.swung.is_some_and(|(x, y, t)| (x, y) == at && now - t < OWN_SWING_MS) {
+                    continue;
                 }
             }
+            let token = self.token();
+            let (sounds, action, target, landing) = match e {
+                CombatEvent::Attack { by, at } => (vec![isorun_audio::CombatEvent::Attack { by: fighter(by), at }], ActorAction::Attack, Some(at), None),
+                CombatEvent::Hit { on, from, strength, element } => {
+                    let mut sounds = vec![isorun_audio::CombatEvent::Hit { on: fighter(on), from }];
+                    if element != Element::Physical {
+                        sounds.push(isorun_audio::CombatEvent::Element { on: fighter(on), element });
+                    }
+                    let landing = Shown::Hit { on_player: on == Fighter::Player, tier: strength.tier, amount: strength.amount.map(i64::from), element };
+                    (sounds, ActorAction::Hit(element), from, Some(landing))
+                }
+                CombatEvent::Miss { on, from } => (vec![isorun_audio::CombatEvent::Miss { on: fighter(on), from }], ActorAction::Miss, from, Some(Shown::Miss)),
+                CombatEvent::Block { on, from } => {
+                    (vec![isorun_audio::CombatEvent::Block { on: fighter(on), from }], ActorAction::Block, from, Some(Shown::Block))
+                }
+                CombatEvent::Death { on, from } => (
+                    vec![isorun_audio::CombatEvent::Death { on: fighter(on), from }],
+                    ActorAction::Death,
+                    from,
+                    Some(Shown::Death { on_player: on == Fighter::Player }),
+                ),
+                CombatEvent::Glow { on, glow } => (vec![isorun_audio::CombatEvent::Glow { on: fighter(on), glow }], ActorAction::Glow(glow), None, None),
+            };
+            let who = match e {
+                CombatEvent::Attack { by, .. } => by,
+                CombatEvent::Hit { on, .. }
+                | CombatEvent::Miss { on, .. }
+                | CombatEvent::Block { on, .. }
+                | CombatEvent::Death { on, .. }
+                | CombatEvent::Glow { on, .. } => on,
+            };
+            if let (Some(landing), Some(cell)) = (landing, cell_of(who)) {
+                self.landings.insert(token, (landing, cell));
+            }
+            {
+                let view = RendererView { renderer: &self.parts.view.renderer, width, animation_speed: self.client_settings.animation_speed };
+                for sound in &sounds {
+                    self.audio.combat(sound, &scene, &view, Some(token));
+                }
+            }
+            self.act(who, action, target, token);
         }
         // a blow the renderer never showed (its actor gone) lands nothing: the table does not grow
         if self.landings.len() > 256 {

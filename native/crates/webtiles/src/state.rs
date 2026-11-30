@@ -626,6 +626,10 @@ pub struct GameMessage {
     pub channel: Option<i64>,
     /// Set by the client when a new command or turn starts after this line.
     pub marker: Option<Marker>,
+    /// The line's place in all the lines the game sent, counted from 1: a line rolled back and
+    /// a line sent after it never share one, so a reader that keeps the last it read finds the
+    /// lines new to it even when the log lost lines or holds equal ones.
+    pub seq: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -642,11 +646,13 @@ pub struct MessageLog {
     /// `lines[read_to..]` is what the more is about; the reducer sets it whenever the server
     /// leaves a mode that was reading a key (any mode but [`MouseMode::NORMAL`]).
     pub read_to: usize,
+    /// The `seq` of the newest line the game sent, 0 before the first.
+    pub last_seq: u64,
 }
 
 impl Default for MessageLog {
     fn default() -> Self {
-        MessageLog { lines: Vec::new(), more: false, more_text: String::new(), pane_height: 7, text_cursor: false, read_to: 0 }
+        MessageLog { lines: Vec::new(), more: false, more_text: String::new(), pane_height: 7, text_cursor: false, read_to: 0, last_seq: 0 }
     }
 }
 
@@ -1109,7 +1115,8 @@ fn reset_game(state: &mut GameState) {
     state.map = MapStore::default();
     state.player = PlayerState::default();
     state.options = Obj::new();
-    state.messages = MessageLog::default();
+    // the count goes on over games, so a reader's last line is never newer than the next game's
+    state.messages = MessageLog { last_seq: state.messages.last_seq, ..MessageLog::default() };
     state.input_mode = MouseMode::NORMAL;
     state.ui_state = 0;
     state.cursors.clear();
@@ -2072,7 +2079,9 @@ fn reduce_msgs(state: &mut GameState, m: &Obj) {
                     None | Some(Value::Null) => String::new(),
                     Some(v) => js_string(v),
                 };
-                state.messages.lines.push(GameMessage { text: text.clone(), turn: int(lo.get("turn")), channel: int(lo.get("channel")), marker: None });
+                state.messages.last_seq += 1;
+                let seq = state.messages.last_seq;
+                state.messages.lines.push(GameMessage { text: text.clone(), turn: int(lo.get("turn")), channel: int(lo.get("channel")), marker: None, seq });
                 note_floor_items(state, &text, num(lo.get("turn")), lo.get("channel").and_then(Value::as_f64));
             }
         }
