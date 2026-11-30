@@ -1775,7 +1775,11 @@ impl FrontEnd {
             }
             Act::Play(a, g) => self.connect_to(&a, Some(Intent::Play(g)), true),
             Act::OfflineVersions => self.show_offline(),
-            Act::DownloadEngine(channel) => isorun_client::engine::download(&channel, self.wake.clone()),
+            Act::DownloadEngine(channel) => {
+                isorun_client::engine::download(&channel, self.wake.clone());
+                // its (update) goes while the download runs: the cursor stays on the version's row
+                self.want = Some(format!("offline:{channel}"));
+            }
             Act::PlayOffline(a, g) => {
                 servers::add_account(&a);
                 self.connect_to(&a, Some(Intent::Play(g)), true);
