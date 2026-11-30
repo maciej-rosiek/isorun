@@ -88,9 +88,9 @@ jobs:
         run: |
           sudo apt-get update -q
           if [ "$TARGET" = windows-x64 ]; then
-            sudo apt-get install -yq g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libpng-dev zlib1g-dev pkg-config python3-yaml
+            sudo apt-get install -yq -o Acquire::Retries=5 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libpng-dev zlib1g-dev pkg-config python3-yaml
           else
-            sudo apt-get install -yq libpng-dev zlib1g-dev libsqlite3-dev libncursesw5-dev libasound2-dev libudev-dev pkg-config python3-yaml
+            sudo apt-get install -yq -o Acquire::Retries=5 libpng-dev zlib1g-dev libsqlite3-dev libncursesw5-dev libasound2-dev libudev-dev pkg-config python3-yaml
           fi
       - name: Engine
         if: steps.build.outputs.skip != 'true'
