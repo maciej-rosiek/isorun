@@ -66,11 +66,11 @@ impl Overlays {
         // crawl's screen is laid out in columns, so it cannot wrap: on a narrow screen (a phone held
         // upright) the font is set smaller until the widest line fits, down to 7px
         let font = screen.popup_font();
-        let columns = ls.iter().map(|l| rich::galley(ctx, rich::html(l, &TextStyle::new(ctx, font, hex(0xdddddd)), 0.0)).size().x).fold(0.0, f32::max);
+        let columns = ls.iter().map(|l| rich::galley(ctx, rich::html(l, &TextStyle::new(ctx, font, hex(0xdddddd)).fixed(), 0.0)).size().x).fold(0.0, f32::max);
         let room = screen.popup_max_w() - 2.0 * pad_x - 2.0;
         let font = if columns > room { (font * room / columns).max(7.0) } else { font };
         // `.crt .crt-line { line-height: 1.2em }`
-        let st = TextStyle::new(ctx, font, hex(0xdddddd)).line(1.2 * font);
+        let st = TextStyle::new(ctx, font, hex(0xdddddd)).fixed().line(1.2 * font);
         let galleys: Vec<_> = ls.iter().map(|l| rich::galley(ctx, rich::html(if l.is_empty() { " " } else { l }, &st, 0.0))).collect();
         let natural = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
         // a phone's screen is full width (touch.css), whatever the text's own width

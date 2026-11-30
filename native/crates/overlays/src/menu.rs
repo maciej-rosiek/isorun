@@ -77,22 +77,18 @@ struct Row {
 }
 
 /// What the cursor highlight looks like over a row.
-pub fn paint_hover(p: &egui::Painter, rect: Rect, dock: bool) {
-    if dock {
-        let ctx = p.ctx();
-        let tex = widgets::linear_gradient(ctx, 90, &[(0.0, rgba(216, 180, 95, 0.28)), (1.0, rgba(216, 180, 95, 0.06))]);
-        widgets::paint_texture(p, rect, 0.0, tex);
-        widgets::outline(p, rect, 0.0, rgba(243, 217, 138, 0.55));
-    } else {
-        p.rect_filled(rect, 0.0, rgba(255, 212, 92, 0.2));
-        widgets::outline(p, rect, 0.0, rgba(255, 212, 92, 0.6));
-    }
+/// The Crypt look's selection: the row pressed into the stone (a dark wash) inside a square
+/// tarnished-brass ring (isorun_ui::crypt), the same with or without the dock.
+pub fn paint_hover(p: &egui::Painter, rect: Rect, _dock: bool) {
+    let px = isorun_ui::crypt::art_px(p.ctx(), 0.5);
+    p.rect_filled(rect, 0.0, rgba(8, 9, 10, 0.55));
+    p.rect_filled(rect, 0.0, rgba(168, 148, 108, 0.10));
+    p.rect_stroke(rect.shrink(px), 0.0, egui::Stroke::new(2.0 * px, isorun_ui::crypt::colour::BRASS), egui::StrokeKind::Middle);
 }
 
-/// The focus layer's highlight (`.popup .focused`).
+/// The focus layer's highlight (`.popup .focused`): the same selection.
 pub fn paint_focused(p: &egui::Painter, rect: Rect) {
-    p.rect_filled(rect, 3.0, rgba(255, 212, 92, 0.2));
-    widgets::outline(p, rect, 3.0, rgba(255, 212, 92, 0.6));
+    paint_hover(p, rect, true);
 }
 
 impl Overlays {

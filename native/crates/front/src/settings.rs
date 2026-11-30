@@ -80,6 +80,7 @@ pub fn defaults() -> Settings {
         "muted": false,
         "hud": "dock",
         "damageNumbers": true,
+        "pixelFont": false,
     });
     v.as_object().cloned().unwrap_or_default()
 }
@@ -189,6 +190,14 @@ pub fn num_of(s: &Settings, key: &str) -> f64 {
 
 pub fn bool_of(s: &Settings, key: &str) -> bool {
     s.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The "Pixel font" setting on the context's fonts: off, Pixelify Sans (pixel drawn, easy to read
+/// at length); on, Tiny5 (a strict five-pixel face, as blocky as the frames). Swapping rebuilds
+/// the glyph atlases, so it is done only when the setting differs from what is installed.
+pub fn apply_text_font(ctx: &egui::Context, s: &Settings) {
+    let face = if bool_of(s, "pixelFont") { isorun_ui::fonts::TextFont::Tiny5 } else { isorun_ui::fonts::TextFont::Pixelify };
+    isorun_ui::fonts::set_text_font(ctx, face);
 }
 
 /// The UI scale: the size of the HUD, menus and messages.
@@ -399,6 +408,7 @@ pub fn rows() -> Vec<SettingRow> {
         }),
         row("Interface", "Minimap size", "minimapTiles", minimap_tiles(), "How many tiles across the minimap shows: it grows out of its corner over the view, at the same cell size.", |v| format!("{} tiles", plain(v))),
         row("Interface", "Minimap tile size", "minimapCell", nums(&MINIMAP_CELLS), "How big each minimap tile is drawn: the same tiles, larger, until the map runs out of room over the view.", |v| format!("{}px", plain(v))),
+        row("Interface", "Pixel font", "pixelFont", vec![json!(false), json!(true)], "Off: the text in Pixelify Sans, drawn in pixels and easy to read at length. On: Tiny5, a strict five-pixel face, as blocky as the frames. Crawl's own columned screens (the character dump, the help) keep a fixed-width face either way.", |v| if v.as_bool() == Some(true) { "On".into() } else { "Off".into() }),
         row("Interface", "Damage numbers", "damageNumbers", vec![json!(true), json!(false)], "Numbers over the fighters as blows land: the damage dealt, and the damage taken in red, bigger the more of your life it took.", |v| if v.as_bool() == Some(true) { "On".into() } else { "Off".into() }),
         row("Audio", "Master volume", "masterVolume", volumes(), "How loud everything is.", percent),
         row("Audio", "Effects volume", "effectsVolume", volumes(), "How loud the steps, the fights, the doors, the spells and the menus are.", percent),

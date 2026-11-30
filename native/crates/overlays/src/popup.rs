@@ -597,12 +597,12 @@ fn lay_body(ctx: &egui::Context, blocks: &[Block], st: &TextStyle, width: f32, i
                 y += g.size().y;
             }
             Block::Nowrap(t) => {
-                let g = rich::galley(ctx, rich::formatted(t, st, 0.0));
+                let g = rich::galley(ctx, rich::formatted(t, &st.clone().fixed(), 0.0));
                 items.push(Laid::Galley { at: y, g: g.clone() });
                 y += g.size().y;
             }
             Block::Table(t) => {
-                let g = rich::galley(ctx, rich::formatted(t, st, 0.0));
+                let g = rich::galley(ctx, rich::formatted(t, &st.clone().fixed(), 0.0));
                 items.push(Laid::Galley { at: y, g: g.clone() });
                 y += g.size().y;
             }
@@ -702,7 +702,8 @@ fn body_natural(ctx: &egui::Context, blocks: &[Block], st: &TextStyle) -> f32 {
     let mut w: f32 = 0.0;
     for b in blocks {
         let n = match b {
-            Block::Formatted(t) | Block::Nowrap(t) | Block::Table(t) => rich::natural_width(ctx, rich::formatted(t, st, 0.0)),
+            Block::Formatted(t) => rich::natural_width(ctx, rich::formatted(t, st, 0.0)),
+            Block::Nowrap(t) | Block::Table(t) => rich::natural_width(ctx, rich::formatted(t, &st.clone().fixed(), 0.0)),
             Block::Paras(t) => rich::natural_width(ctx, rich::formatted(&t.replace("\n\n", "\n"), st, 0.0)),
             Block::Html(h) => rich::natural_width(ctx, rich::html(h, st, 0.0)),
             Block::Spellset { books, .. } => books

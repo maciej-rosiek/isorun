@@ -87,7 +87,5 @@ inventory and the character screens.
 
 ## Fonts
 
-`assets/fonts/cinzel-{600,700,900}.ttf` are static instances of the variable Cinzel
-(`isorun-ui`'s `cinzel-latin.ttf`, SIL Open Font License), cut with fontTools'
-`varLib.instancer`: the web build asks for those weights and egui reads only a font's default
-instance.
+The HUD's faces are isorun-ui's (`fonts`): the pixel text face for `Face::Mono`, Silkscreen for
+the small capitals and titles (`Face::Caps*`, `Face::Title`). The names are the web build's.

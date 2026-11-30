@@ -9,7 +9,7 @@ use crate::gear::{
 use crate::glyphs::{Glyph, PadKind};
 use crate::icons::{self, Placed};
 use crate::item_compare::{compare_stats, item_name_parts, property_tone};
-use crate::paint::{hex, inset, outer, rgba, s, sa, At, Border, BoxCache, BoxStyle, Layer, RadialSize, Stop, C, TRANSPARENT};
+use crate::paint::{hex, inset, outer, rgba, s, sa, Border, BoxCache, BoxStyle, Layer, RadialSize, C, TRANSPARENT};
 use crate::quick_slots::item_tiles;
 use crate::style::{self, Face, TextStyle, DANGER, GOLD, GOLD_BRIGHT, INK, INK_DIM, TRIM};
 use crate::tooltip::{keycaps_width, layout_card, paint_keycaps, CardKind, KeyHint, KeycapSize, Tip, TipTag};
@@ -364,65 +364,35 @@ pub struct ScreenData<'a> {
     pub quiver: String,
 }
 
-fn screen_style(u: f32) -> BoxStyle {
-    BoxStyle {
-        layers: vec![
-            Layer::Radial(RadialSize::EllipseFarthest, (0.5, 0.0), vec![sa(rgba(120, 90, 40, 0.16)), s(TRANSPARENT, 0.6)]),
-            Layer::RepeatingLinear(
-                0.0,
-                vec![
-                    Stop(rgba(255, 255, 255, 0.012), At::Pt(0.0)),
-                    Stop(rgba(255, 255, 255, 0.012), At::Pt(2.0)),
-                    Stop(TRANSPARENT, At::Pt(2.0)),
-                    Stop(TRANSPARENT, At::Pt(6.0)),
-                ],
-            ),
-            Layer::Linear(180.0, vec![sa(hex(0x1b1612)), sa(hex(0x0c0a08))]),
-        ],
-        radius: [6.0 * u; 4],
-        border: Border::all(1.0, TRIM),
-        insets: vec![inset(0.0, 0.0, 0.0, 1.0, hex(0x000000)), inset(0.0, 0.0, 0.0, 4.0 * u, rgba(184, 145, 63, 0.14))],
-        outers: vec![outer(0.0, 12.0, 48.0, 0.0, rgba(0, 0, 0, 0.85))],
-        ..Default::default()
-    }
-}
-
-/// `.inv-socket` and its variants: the item's colour in its border and glow.
-fn socket_style(u: f32, item_colour: Option<C>, doll: bool, hover: bool) -> BoxStyle {
-    let base_border = if doll { hex(0x4b3b1d) } else { hex(0x3e3119) };
+/// `.inv-socket` and its variants, in the Crypt look: a recessed well, square; the item's
+/// colour in its border, brass under the pointer.
+fn socket_style(_u: f32, item_colour: Option<C>, doll: bool, hover: bool) -> BoxStyle {
+    let base_border = if doll { hex(0x34363b) } else { hex(0x2c2e33) };
     let border = if hover && item_colour.is_some() {
         GOLD_BRIGHT
     } else if let Some(c) = item_colour {
-        c.mix(hex(0x4b3b1d), 0.5)
-    } else if hover && doll {
-        style::BRONZE
+        c.mix(hex(0x2c2e33), 0.5)
+    } else if hover {
+        style::TRIM
     } else {
         base_border
     };
-    let mut layers = vec![];
-    if let Some(c) = item_colour {
-        layers.push(Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.6), vec![sa(c.mix(TRANSPARENT, 0.14)), s(TRANSPARENT, 0.7)]));
-    }
-    layers.push(Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.38), vec![sa(hex(0x221c16)), s(hex(0x080605), 0.8)]));
     BoxStyle {
-        layers,
-        radius: [if doll { 6.0 } else { 4.0 } * u; 4],
-        border: Border::all(1.0, border),
-        insets: vec![inset(0.0, 0.0, 0.0, 1.0, hex(0x000000)), inset(0.0, 0.0, 14.0 * u, 0.0, rgba(0, 0, 0, 0.9))],
+        layers: vec![Layer::Solid(hex(0x121315))],
+        radius: [0.0; 4],
+        border: Border::all(2.0, border),
+        insets: vec![inset(0.0, 0.0, 0.0, 2.0, hex(0x08090a))],
         ..Default::default()
     }
 }
 
-fn panel_style(u: f32, paper: bool, char_block: bool) -> BoxStyle {
-    let mut layers = vec![Layer::Solid(rgba(0, 0, 0, if char_block { 0.35 } else { 0.38 }))];
-    if paper {
-        layers.insert(0, Layer::Radial(RadialSize::Ellipse(0.45, 0.4), (0.5, 0.45), vec![sa(rgba(216, 180, 95, 0.12)), s(TRANSPARENT, 0.7)]));
-    }
+/// A block on a screen (the paper doll, the character's panes): a darker well on the brick.
+fn panel_style(_u: f32, _paper: bool, char_block: bool) -> BoxStyle {
     BoxStyle {
-        layers,
-        radius: [5.0 * u; 4],
-        border: Border::all(1.0, hex(0x33280f)),
-        insets: vec![inset(0.0, 0.0, if char_block { 18.0 } else { 24.0 * u }, 0.0, rgba(0, 0, 0, if char_block { 0.6 } else { 0.7 }))],
+        layers: vec![Layer::Solid(rgba(8, 9, 10, if char_block { 0.55 } else { 0.6 }))],
+        radius: [0.0; 4],
+        border: Border::all(2.0, hex(0x2c2e33)),
+        insets: vec![inset(0.0, 0.0, 0.0, 2.0, hex(0x08090a))],
         ..Default::default()
     }
 }
@@ -661,41 +631,30 @@ fn menu_event(m: &ItemMenu, i: usize) -> ScreenEvent {
     }
 }
 
-/// The panel and its title bar: returns the body's top-left corner.
-fn frame(ui: &mut egui::Ui, boxes: &mut BoxCache, rect: Rect, title: &str, u: f32) -> (Pos2, bool) {
+/// The panel and its title bar: returns the body's top-left corner. The Crypt window
+/// (isorun_ui::crypt): brick in the iron frame, drawn around `rect` so the body keeps its room,
+/// the title on a nameplate with skulls across the frame's top edge, a square close button.
+fn frame(ui: &mut egui::Ui, _boxes: &mut BoxCache, rect: Rect, title: &str, u: f32) -> (Pos2, bool) {
+    use isorun_ui::crypt;
     let painter = ui.painter().clone();
-    boxes.paint_box(&painter, &format!("dock-screen:{}x{}", rect.width() as i32, rect.height() as i32), rect, &screen_style(u));
-    let ts = TextStyle::new(Face::Caps700, 28.0 * u, GOLD_BRIGHT).spacing(0.12).line(1.1);
+    let px = crypt::art_px(ui.ctx(), u.max(0.75));
+    crypt::window_around(&painter, rect, px);
+    let ts = TextStyle::new(Face::Caps400, (18.0 * u).round(), INK).spacing(0.08).line(1.1);
     let g = ts.galley(ui.ctx(), title, None);
     let bar_h = 12.0 * u + 28.0 * 1.1 * u + 10.0 * u;
     let bar = Rect::from_min_size(rect.min + egui::vec2(1.0, 1.0), egui::vec2(rect.width() - 2.0, bar_h));
-    crate::paint::gradient_rect(&painter, bar, true, &[(0.0, rgba(60, 45, 20, 0.5)), (1.0, TRANSPARENT)]);
-    painter.rect_filled(Rect::from_min_size(egui::pos2(bar.left(), bar.bottom()), egui::vec2(bar.width(), 1.0)), 0.0, hex(0x3a2d16).to_color32());
-    let line = Rect::from_min_size(egui::pos2(rect.left() + rect.width() * 0.2, bar.bottom()), egui::vec2(rect.width() * 0.6, 1.0));
-    crate::paint::gradient_rect(&painter, line, false, &[(0.0, TRANSPARENT), (0.5, GOLD_BRIGHT), (1.0, TRANSPARENT)]);
-    crate::paint::shadowed_galley(
-        &painter,
-        egui::pos2(bar.center().x - g.size().x / 2.0, bar.top() + 12.0 * u),
-        g,
-        GOLD_BRIGHT.to_color32(),
-        &[(0.0, 2.0, 6.0, Color32::BLACK)],
-    );
+    // the nameplate straddles the frame's top edge
+    let ph = crypt::plaque_height(px);
+    let pw = crypt::plaque_width(g.size().x, px, true).min(rect.width() - 40.0 * px);
+    let plate = Rect::from_center_size(egui::pos2(rect.center().x, rect.top() - 3.0 * px), egui::vec2(pw, ph));
+    let room = crypt::plaque(&painter, plate, px, true);
+    crypt::shadowed(&painter, egui::pos2(room.center().x - g.size().x / 2.0, room.center().y - g.size().y / 2.0), g, INK.to_color32(), px / 2.0);
     // the close button
     let cr = Rect::from_center_size(egui::pos2(bar.right() - 12.0 * u - 17.0 * u, bar.center().y), Vec2::splat(34.0 * u));
     let resp = ui.interact(cr, ui.scope_id().with("screen-close"), Sense::click());
     let hot = resp.hovered();
-    boxes.paint_box(
-        &painter,
-        &format!("screen-close:{hot}"),
-        cr,
-        &BoxStyle {
-            layers: vec![Layer::Linear(180.0, vec![sa(hex(0x2a221a)), sa(hex(0x120e0a))])],
-            border: Border::all(1.0, if hot { GOLD_BRIGHT } else { hex(0x4f3e20) }),
-            ..Default::default()
-        }
-        .round(17.0 * u),
-    );
-    painter.text(cr.center(), egui::Align2::CENTER_CENTER, "✕", style::font(Face::MonoBold, 15.0 * u), if hot { GOLD_BRIGHT } else { INK_DIM }.to_color32());
+    crypt::button(&painter, cr, if hot { crypt::Button::Hover } else { crypt::Button::Normal }, px, 0.0);
+    painter.text(cr.center(), egui::Align2::CENTER_CENTER, "✕", style::font(Face::MonoBold, 15.0 * u), if hot { GOLD_BRIGHT } else { INK }.to_color32());
     (egui::pos2(rect.left() + 1.0, bar.bottom() + 1.0), resp.clicked())
 }
 

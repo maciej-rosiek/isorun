@@ -528,6 +528,7 @@ impl FrontEnd {
         let c = ctx.clone();
         let wake: Wake = Arc::new(move || c.request_repaint());
         let settings = settings::get();
+        settings::apply_text_font(ctx, &settings);
         let mut room = RoomView::new(next_home_place());
         room.reduced_motion = std::env::var_os("ISORUN_REDUCED_MOTION").is_some();
         let splash = crate::splash::pick_splash(crate::splash::random(), &crate::splash::XOM_SPLASHES);
@@ -1985,6 +1986,9 @@ impl FrontEnd {
     /// A setting changed: it is kept, and shows on the room behind the panel at once.
     pub(crate) fn settings_changed(&mut self) {
         settings::save_settings(&self.settings);
+        if let Some(ctx) = self.ctx() {
+            settings::apply_text_font(&ctx, &self.settings);
+        }
         let dpr = self.ctx().map(|c| c.pixels_per_point()).unwrap_or(1.0);
         self.room.apply_settings(&self.settings, dpr);
     }

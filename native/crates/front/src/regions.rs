@@ -11,7 +11,7 @@ use crate::words;
 use egui::{pos2, vec2, Color32, Rect, Sense};
 
 fn highlight(p: &egui::Painter, rect: Rect) {
-    gradient(p, rect, true, &[(0.0, rgba(216, 180, 95, 0.2)), (0.55, rgba(216, 180, 95, 0.05)), (1.0, rgba(216, 180, 95, 0.0))]);
+    selected_row(p, rect);
 }
 
 impl FrontEnd {

@@ -6,21 +6,24 @@ use crate::paint::{hex, C};
 use egui::{Color32, FontFamily, FontId};
 use std::sync::Arc;
 
-pub const TRIM: C = hex(0xb8913f);
-pub const TRIM_DARK: C = hex(0x4a3815);
-pub const IRON_DEEP: C = hex(0x080707);
-pub const IRON: C = hex(0x121110);
-pub const IRON_LINE: C = hex(0x2c2824);
-pub const BRONZE: C = hex(0x9c7a45);
-pub const BRONZE_DIM: C = hex(0x4d3d24);
-pub const BRONZE_BRIGHT: C = hex(0xe8c98a);
-pub const BETTER: C = hex(0x7fd35a);
-pub const WORSE: C = hex(0xff6b5b);
-pub const GOLD: C = hex(0xd8b45f);
-pub const GOLD_BRIGHT: C = hex(0xf3d98a);
-pub const INK: C = hex(0xe9e2d0);
-pub const INK_DIM: C = hex(0x9d9483);
-pub const DANGER: C = hex(0xff5555);
+// The web build's names, in the Crypt look's colours (isorun_ui::crypt::colour): the gold and
+// bronze became tarnished brass, the ink bone, the warm iron a cold one, the danger oxblood's
+// readable red.
+pub const TRIM: C = hex(0xa8946c);
+pub const TRIM_DARK: C = hex(0x3a3226);
+pub const IRON_DEEP: C = hex(0x08090a);
+pub const IRON: C = hex(0x121315);
+pub const IRON_LINE: C = hex(0x2c2e33);
+pub const BRONZE: C = hex(0x8f8068);
+pub const BRONZE_DIM: C = hex(0x3c3e44);
+pub const BRONZE_BRIGHT: C = hex(0xd1bd8f);
+pub const BETTER: C = hex(0x8fbf5a);
+pub const WORSE: C = hex(0xd96a58);
+pub const GOLD: C = hex(0xd1bd8f);
+pub const GOLD_BRIGHT: C = hex(0xe8dcc0);
+pub const INK: C = hex(0xd9cfb8);
+pub const INK_DIM: C = hex(0x8f887a);
+pub const DANGER: C = hex(0xd96a58);
 
 /// The sixteen terminal colours (`--color-N`).
 pub fn term(i: i64) -> C {
@@ -55,19 +58,21 @@ pub fn class_colour(cls: &str) -> Option<C> {
     })
 }
 
-/// A font as the CSS names it.
+/// A font as the HUD names it. The names are the web build's (Cinzel's weights for the small
+/// capitals, Grenze for titles); the faces are the pixel look's now (isorun-ui `fonts`): the text
+/// face for `Mono`, Silkscreen for the capitals and titles, its bold for the heavy weights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
-    /// `var(--mono)`, regular
+    /// the text face, regular
     Mono,
-    /// `var(--mono)` at 700
+    /// the text face at 700
     MonoBold,
-    /// `var(--caps)` (Cinzel) at 400, 600, 700, 900
+    /// small capitals at 400, 600, 700, 900
     Caps400,
     Caps600,
     Caps700,
     Caps900,
-    /// Grenze Gotisch
+    /// titles
     Title,
 }
 
@@ -75,10 +80,8 @@ pub fn family(face: Face) -> FontFamily {
     match face {
         Face::Mono => FontFamily::Monospace,
         Face::MonoBold => isorun_ui::fonts::bold(),
-        Face::Caps400 => isorun_ui::fonts::caps(),
-        Face::Caps600 => FontFamily::Name("hud-caps-600".into()),
-        Face::Caps700 => FontFamily::Name("hud-caps-700".into()),
-        Face::Caps900 => FontFamily::Name("hud-caps-900".into()),
+        Face::Caps400 | Face::Caps600 => isorun_ui::fonts::caps(),
+        Face::Caps700 | Face::Caps900 => isorun_ui::fonts::caps_bold(),
         Face::Title => isorun_ui::fonts::title(),
     }
 }
@@ -87,37 +90,17 @@ pub fn font(face: Face, size: f32) -> FontId {
     FontId::new(size, family(face))
 }
 
-/// Cinzel's weights, cut from the variable font as static faces (the web build asks for 600, 700
-/// and 900 and the browser takes them from the one file; egui reads only the default instance).
-/// Added to the context's fonts beside isorun-ui's; `ensure_fonts` puts them back if a later
-/// `set_fonts` dropped them.
+/// The HUD's faces are isorun-ui's: installed with them (before the first frame the context's
+/// fonts cannot be asked what they hold, so this sets them rather than checks).
 pub fn install_fonts(ctx: &egui::Context) {
-    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
-    for (name, bytes, fam) in [
-        ("hud-cinzel-600", include_bytes!("../assets/fonts/cinzel-600.ttf").as_slice(), Face::Caps600),
-        ("hud-cinzel-700", include_bytes!("../assets/fonts/cinzel-700.ttf").as_slice(), Face::Caps700),
-        ("hud-cinzel-900", include_bytes!("../assets/fonts/cinzel-900.ttf").as_slice(), Face::Caps900),
-    ] {
-        ctx.add_font(FontInsert::new(
-            name,
-            egui::FontData::from_static(bytes),
-            vec![InsertFontFamily { family: family(fam), priority: FontPriority::Highest }],
-        ));
-    }
-    // what Cinzel lacks (the stars of the piety, the arrows) falls back on the mono, as the
-    // browser falls back on the next family
-    let fallback = [family(Face::Caps600), family(Face::Caps700), family(Face::Caps900)]
-        .into_iter()
-        .map(|f| InsertFontFamily { family: f, priority: FontPriority::Lowest })
-        .collect();
-    ctx.add_font(FontInsert::new("hud-mono-fallback", egui::FontData::from_static(include_bytes!("../../ui/assets/fonts/dejavu-sans-mono-400.ttf")), fallback));
+    isorun_ui::fonts::install(ctx);
 }
 
-/// The HUD's fonts are there (another `set_fonts` would drop them): put them back if not.
+/// The HUD's fonts are there (a `set_fonts` from elsewhere would drop them): put them back if not.
 pub fn ensure_fonts(ctx: &egui::Context) {
-    let there = ctx.fonts(|f| f.definitions().families.contains_key(&family(Face::Caps700)));
+    let there = ctx.fonts(|f| f.definitions().families.contains_key(&isorun_ui::fonts::caps_bold()));
     if !there {
-        install_fonts(ctx);
+        isorun_ui::fonts::install(ctx);
     }
 }
 

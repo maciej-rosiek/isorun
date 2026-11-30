@@ -13,9 +13,9 @@
 use crate::dock_actions::{DockAction, DockIcon};
 use crate::glyphs::{glyph_size, paint_glyph, Glyph, PadKind};
 use crate::icons::{self, Placed};
-use crate::paint::{hex, inset, outer, rgba, s, sa, sp, At, Border, BoxCache, BoxStyle, Layer, RadialSize, Stop, C, TRANSPARENT};
+use crate::paint::{hex, rgba, s, sa, BoxCache, BoxStyle, Layer, RadialSize, C};
 use crate::quick_slots::{QuickSlot, SlotRef, SLOT_COUNT};
-use crate::style::{self, Face, TextStyle, BETTER, BRONZE, BRONZE_BRIGHT, BRONZE_DIM, GOLD_BRIGHT, IRON, IRON_DEEP, IRON_LINE, WORSE};
+use crate::style::{self, Face, TextStyle, BETTER, BRONZE, BRONZE_BRIGHT, BRONZE_DIM, GOLD_BRIGHT, INK, INK_DIM, IRON_DEEP, WORSE};
 use crate::tooltip::{keycaps_width, layout_card, paint_keycaps, CardKind, KeyHint, KeycapSize, Tip};
 use crate::{Action, Device};
 use egui::{Color32, Painter, Pos2, Rect, Sense, Vec2};
@@ -472,9 +472,8 @@ impl Dock {
         }
 
         // the middle: the stone, the trim along its top and the diamond in the middle of it
-        p.boxes.paint_box(&p.painter, "dock-mid", g.mid, &mid_style(u));
-        let trim = Rect::from_min_size(egui::pos2(g.mid.left() + g.mid.width() * 0.16, g.mid.top() - 1.0), egui::vec2(g.mid.width() * 0.68, 2.0 * u));
-        crate::paint::gradient_rect(&p.painter, trim, false, &[(0.0, TRANSPARENT), (0.25, BRONZE), (0.5, BRONZE_BRIGHT), (0.75, BRONZE), (1.0, TRANSPARENT)]);
+        // the Crypt look's window (isorun_ui::crypt): brick in the iron frame
+        isorun_ui::crypt::window(&p.painter, g.mid, art_px(&p.painter, u));
         diamond(&p.painter, egui::pos2(g.mid.center().x, g.mid.top() - 6.0 * u + 5.0 * u), 5.0 * u, IRON_DEEP, IRON_DEEP, BRONZE_BRIGHT, None);
 
         // the quick slots
@@ -641,18 +640,16 @@ impl Dock {
         self.above_h = g.above.height();
         let mut stops = Vec::new();
         ui.interact(g.frame, ui.scope_id().with("dock-frame"), Sense::click());
-        // the frame: the stone along the foot with its bronze edge
-        p.boxes.paint_box(
-            &p.painter,
-            "dock-compact-frame",
-            g.frame,
-            &BoxStyle {
-                layers: vec![Layer::Linear(180.0, vec![sa(hex(0x1d1a17)), s(IRON, 0.4), sa(IRON_DEEP)])],
-                border: Border { w: [1.0, 0.0, 0.0, 0.0], c: [BRONZE_DIM; 4] },
-                outers: vec![outer(0.0, -8.0, 24.0, 0.0, rgba(0, 0, 0, 0.55))],
-                ..Default::default()
-            },
-        );
+        // the frame: the Crypt look's brick along the foot under an iron edge (isorun_ui::crypt)
+        {
+            let px = art_px(&p.painter, 1.0) * 0.5;
+            let kit = isorun_ui::crypt::Kit::get(&ctx);
+            p.painter.rect_filled(g.frame, 0.0, isorun_ui::crypt::colour::BRICK);
+            isorun_ui::crypt::tiled(&p.painter, &kit.brick, g.frame, 32.0 * px, g.frame.min);
+            let edge = Rect::from_min_size(g.frame.min, egui::vec2(g.frame.width(), 2.0 * px));
+            p.painter.rect_filled(edge.expand2(egui::vec2(0.0, px)), 0.0, isorun_ui::crypt::colour::OUTLINE);
+            p.painter.rect_filled(edge, 0.0, isorun_ui::crypt::colour::IRON_EDGE);
+        }
         for (i, rect) in [g.hp, g.mp].into_iter().enumerate() {
             let hp = i == 0;
             let fill = if hp { self.hp.at(now) } else { self.mp.at(now) };
@@ -959,7 +956,8 @@ impl Geom {
 }
 
 fn action_label_style(u: f32, compact: bool) -> TextStyle {
-    TextStyle::new(Face::Caps700, if compact { 12.0 } else { 18.0 * u }, BRONZE_BRIGHT).spacing(0.04).line(1.0)
+    // the text face at its bold weight: the Crypt look's primary label (Pixelify Sans, or Tiny5)
+    TextStyle::new(Face::MonoBold, if compact { 13.0 } else { 20.0 * u }, BRONZE_BRIGHT).line(1.0)
 }
 
 /// The label of a lit action, cut at its `max-width` with an ellipsis.
@@ -1050,29 +1048,6 @@ fn chip_rects(ctx: &egui::Context, statuses: &[StatusEntry], u: f32, foot_left: 
     out
 }
 
-/// `.dock-mid`
-fn mid_style(u: f32) -> BoxStyle {
-    BoxStyle {
-        layers: vec![
-            Layer::RepeatingLinear(
-                90.0,
-                vec![
-                    Stop(rgba(255, 255, 255, 0.012), At::Pt(0.0)),
-                    Stop(rgba(255, 255, 255, 0.012), At::Pt(2.0 * u)),
-                    Stop(TRANSPARENT, At::Pt(2.0 * u)),
-                    Stop(TRANSPARENT, At::Pt(7.0 * u)),
-                ],
-            ),
-            Layer::Linear(180.0, vec![sa(hex(0x1d1a17)), s(IRON, 0.4), sa(IRON_DEEP)]),
-        ],
-        radius: [8.0 * u, 8.0 * u, 0.0, 0.0],
-        border: Border { w: [1.0, 1.0, 0.0, 1.0], c: [BRONZE_DIM, hex(0x3a3128), hex(0x3a3128), hex(0x3a3128)] },
-        insets: vec![inset(0.0, 1.0, 0.0, 0.0, rgba(255, 236, 200, 0.08)), inset(0.0, 0.0, 0.0, 4.0 * u, rgba(0, 0, 0, 0.3))],
-        outers: vec![outer(0.0, -2.0, 0.0, 0.0, rgba(0, 0, 0, 0.6)), outer(0.0, -12.0 * u, 34.0 * u, 0.0, rgba(0, 0, 0, 0.6))],
-        ..Default::default()
-    }
-}
-
 /// A square turned 45 degrees about `centre`, `half` its half-diagonal: a gradient from its top
 /// corner to its bottom one, a border, and an outer ring.
 fn diamond(painter: &Painter, centre: Pos2, half: f32, top: C, bottom: C, border: C, ring: Option<C>) {
@@ -1113,39 +1088,32 @@ fn coin_at(p: &mut Painted, at: Pos2, size: f32) {
     );
 }
 
-/// A quick slot (`.slot`).
+/// One art pixel of the Crypt look at the dock's unit.
+fn art_px(p: &Painter, u: f32) -> f32 {
+    isorun_ui::crypt::art_px(p.ctx(), u.max(0.75))
+}
+
+/// A quick slot (`.slot`): a recessed well (isorun_ui::crypt), a band of the kind's colour along
+/// its top (spell, ability, fire), a brass ring under the pointer.
 #[allow(clippy::too_many_arguments)]
 fn paint_slot(p: &mut Painted, rect: Rect, slot: Option<&QuickSlot>, hover: bool, u: f32, icon: f32, pad: bool, compact: bool) {
     let kind = slot.map(|s| s.r.kind()).unwrap_or("");
-    let border = if hover {
-        BRONZE_BRIGHT
-    } else if slot.is_some_and(|s| s.pinned) {
-        BRONZE_DIM
-    } else if slot.is_some() {
-        hex(0x4a3f31)
-    } else {
-        hex(0x3a3128)
-    };
+    let px = art_px(&p.painter, if compact { 1.0 } else { u });
+    isorun_ui::crypt::well(&p.painter, rect, px);
     let band = match kind {
-        "spell" => Some(rgba(160, 110, 230, 0.55)),
-        "ability" => Some(rgba(230, 180, 80, 0.55)),
-        "fire" => Some(rgba(230, 100, 60, 0.55)),
+        "spell" => Some(hex(0x7a5aa8)),
+        "ability" => Some(hex(0xa8946c)),
+        "fire" => Some(hex(0x8e2a20)),
         _ => None,
     };
-    let mut insets = vec![inset(0.0, 0.0, 0.0, 1.0, hex(0x000000)), inset(0.0, 3.0 * u, 10.0 * u, 0.0, rgba(0, 0, 0, 0.9))];
     if let Some(b) = band {
-        insets.push(inset(0.0, -3.0 * u, 0.0, 0.0, b));
+        p.painter.rect_filled(Rect::from_min_size(rect.min + egui::vec2(px, px), egui::vec2(rect.width() - 2.0 * px, px)), 0.0, b.to_color32());
     }
-    let key = format!("slot:{kind}:{:?}", border);
-    let st = BoxStyle {
-        layers: vec![Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.35), vec![sa(hex(0x1b1815)), s(hex(0x070606), 0.8)])],
-        radius: [4.0 * u; 4],
-        border: Border::all(1.0, border),
-        insets,
-        outers: if band.is_none() { vec![outer(0.0, 1.0, 0.0, 0.0, rgba(255, 236, 200, 0.05))] } else { vec![] },
-        ..Default::default()
-    };
-    p.boxes.paint_box(&p.painter, &key, rect, &st);
+    if hover {
+        isorun_ui::crypt::ring(&p.painter, rect, px, isorun_ui::crypt::colour::BRASS);
+    } else if slot.is_some_and(|s| s.pinned) {
+        isorun_ui::crypt::ring(&p.painter, rect, px * 0.5, BRONZE_DIM.to_color32());
+    }
     let Some(slot) = slot else {
         if hover {
             p.painter.text(
@@ -1172,7 +1140,7 @@ fn paint_slot(p: &mut Painted, rect: Rect, slot: Option<&QuickSlot>, hover: bool
         let g = TextStyle::new(Face::MonoBold, size, hex(0xffffff)).line(1.0).galley(p.painter.ctx(), &n.to_string(), None);
         let (r, b) = if compact { (2.0, 0.0) } else { (4.0 * u, 2.0 * u) };
         let at = egui::pos2(rect.right() - 1.0 - r - g.size().x, rect.bottom() - 1.0 - b - g.size().y);
-        crate::paint::shadowed_galley(&p.painter, at, g, Color32::WHITE, &[(0.0, 0.0, 2.0, Color32::BLACK), (0.0, 1.0, 1.0, Color32::BLACK)]);
+        isorun_ui::crypt::shadowed(&p.painter, at, g, Color32::WHITE, px / 2.0);
     }
     if !compact && !pad {
         let hint = slot_hint(slot);
@@ -1184,19 +1152,11 @@ fn paint_slot(p: &mut Painted, rect: Rect, slot: Option<&QuickSlot>, hover: bool
     }
 }
 
-/// A screen button (`.dock-button`), round.
+/// A screen button (`.dock-button`): a square of grained stone (isorun_ui::crypt).
 #[allow(clippy::too_many_arguments)]
-fn paint_button(p: &mut Painted, rect: Rect, b: &ButtonDef, hover: bool, u: f32, icon: f32, view: &DockView, size: f32) {
-    let border = if hover { BRONZE_BRIGHT } else { hex(0x3a3128) };
-    let st = BoxStyle {
-        layers: vec![Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.3), vec![sa(hex(0x25211c)), s(hex(0x0d0c0a), 0.8)])],
-        radius: [size / 2.0; 4],
-        border: Border::all(1.0, border),
-        insets: vec![inset(0.0, 1.0, 0.0, 0.0, rgba(255, 236, 200, 0.07)), inset(0.0, 0.0, 0.0, 3.0 * u, rgba(0, 0, 0, 0.35))],
-        outers: vec![outer(0.0, 2.0 * u, 4.0 * u, 0.0, rgba(0, 0, 0, 0.6))],
-        ..Default::default()
-    };
-    p.boxes.paint_box(&p.painter, &format!("dock-button:{hover}"), rect, &st);
+fn paint_button(p: &mut Painted, rect: Rect, b: &ButtonDef, hover: bool, u: f32, icon: f32, view: &DockView, _size: f32) {
+    let px = art_px(&p.painter, u);
+    isorun_ui::crypt::button(&p.painter, rect, if hover { isorun_ui::crypt::Button::Hover } else { isorun_ui::crypt::Button::Normal }, px, 0.0);
     let cell = Rect::from_center_size(rect.center(), Vec2::splat(icon));
     let placed = icons::icon_tiles(p.tiles, &DockIcon::Gui(b.icon));
     let tint = Color32::WHITE.gamma_multiply(if hover { 1.0 } else { 0.86 });
@@ -1209,38 +1169,31 @@ fn paint_button(p: &mut Painted, rect: Rect, b: &ButtonDef, hover: bool, u: f32,
     }
 }
 
-/// An action over the dock (`.dock-action`): lit (`.here`) with its label, or a square.
+/// An action over the dock (`.dock-action`): lit (`.here`) with its label, or a square. The
+/// Crypt look: grained stone; the main action, when it is the thing to do here, in oxblood with
+/// its edge smouldering.
 #[allow(clippy::too_many_arguments)]
 fn paint_action(p: &mut Painted, rect: Rect, a: &DockAction, hover: bool, u: f32, icon: f32, pad: bool, compact: bool, portrait: bool) {
+    use isorun_ui::crypt::Button;
     let main = is_main(a.id);
     let lit = a.here;
-    let border = if hover {
-        BRONZE_BRIGHT
-    } else if lit || (compact && main) {
-        BRONZE
+    let px = art_px(&p.painter, if compact { 1.0 } else { u });
+    // a lit action (the one the square offers: the stairs here, an altar) is the one action that
+    // matters now, in oxblood; the main one (fight, explore, descend) smoulders when it is lit
+    let look = if main && lit {
+        Button::PrimaryDue
+    } else if lit || (main && compact) {
+        Button::Primary
+    } else if hover {
+        Button::Hover
     } else {
-        hex(0x3f352a)
+        Button::Normal
     };
-    let mut outers = vec![outer(0.0, 3.0 * u, 10.0 * u, 0.0, rgba(0, 0, 0, 0.6))];
-    if compact && main {
-        outers = vec![outer(0.0, 0.0, 12.0, 0.0, rgba(232, 201, 138, 0.4))];
-    } else if compact && portrait && lit {
-        outers = vec![outer(0.0, 0.0, 10.0, 0.0, rgba(232, 201, 138, 0.35))];
+    let now = p.painter.ctx().input(|i| i.time);
+    isorun_ui::crypt::button(&p.painter, rect, look, px, now);
+    if hover && matches!(look, Button::Primary | Button::PrimaryDue) {
+        isorun_ui::crypt::ring(&p.painter, rect.expand(px), px, isorun_ui::crypt::colour::BRASS);
     }
-    let layers = if lit {
-        vec![Layer::Radial(RadialSize::EllipseFarthest, (0.3, 0.3), vec![sa(rgba(58, 46, 28, 0.96)), s(rgba(14, 12, 9, 0.96), 0.8)])]
-    } else {
-        vec![Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.3), vec![sa(rgba(40, 36, 31, 0.95)), s(rgba(10, 9, 8, 0.95), 0.8)])]
-    };
-    let st = BoxStyle {
-        layers,
-        radius: [5.0 * u; 4],
-        border: Border::all(1.0, border),
-        insets: vec![inset(0.0, 0.0, 0.0, 1.0, hex(0x000000)), inset(0.0, 1.0, 0.0, 0.0, rgba(255, 236, 200, 0.07))],
-        outers,
-        ..Default::default()
-    };
-    p.boxes.paint_box(&p.painter, &format!("dock-action:{lit}:{:?}:{main}:{compact}", border), rect, &st);
     let label = (lit && !(compact && portrait)).then(|| action_label(p.painter.ctx(), &a.label, u, compact));
     let content_w = icon + label.as_ref().map_or(0.0, |l| (if compact { 4.0 } else { 8.0 * u }) + l.size().x);
     let left = if label.is_some() { rect.left() + 1.0 + if compact { 4.0 } else { 8.0 * u } } else { rect.center().x - content_w / 2.0 };
@@ -1249,7 +1202,7 @@ fn paint_action(p: &mut Painted, rect: Rect, a: &DockAction, hover: bool, u: f32
     icons::paint_with_shadow(p.tiles, &p.painter, &placed, cell, Color32::WHITE, 2.0 * u, 2.0 * u, Color32::BLACK);
     if let Some(l) = label {
         let at = egui::pos2(cell.right() + if compact { 4.0 } else { 8.0 * u }, rect.center().y - l.size().y / 2.0);
-        crate::paint::shadowed_galley(&p.painter, at, l, BRONZE_BRIGHT.to_color32(), &[(0.0, 1.0, 2.0, Color32::BLACK)]);
+        isorun_ui::crypt::shadowed(&p.painter, at, l, look.text(), px / 2.0);
     }
     if !compact && !pad && !a.key.keys.is_empty() {
         let size = KeycapSize::action(u);
@@ -1258,28 +1211,21 @@ fn paint_action(p: &mut Painted, rect: Rect, a: &DockAction, hover: bool, u: f32
     }
 }
 
-/// A status light's chip (`.status-chip`).
+/// A status light's chip (`.status-chip`): a slab of brick (isorun_ui::crypt), the light's
+/// colour in a square gem and its words.
 fn paint_chip(p: &mut Painted, rect: Rect, s: &StatusEntry, u: f32, compact: bool) {
     let c = status_colour(s);
-    let border = c.mix(IRON_LINE, 0.35);
-    let st = BoxStyle {
-        layers: vec![Layer::Linear(180.0, vec![sa(rgba(26, 24, 22, 0.94)), sa(rgba(10, 9, 8, 0.94))])],
-        radius: [3.0 * u; 4],
-        border: Border::all(1.0, border),
-        outers: vec![outer(0.0, 2.0, 6.0, 0.0, rgba(0, 0, 0, 0.55))],
-        ..Default::default()
-    };
-    p.boxes.paint_box(&p.painter, &format!("chip:{}", s.col.unwrap_or(7)), rect, &st);
+    let px = art_px(&p.painter, if compact { 1.0 } else { u }) * 0.5;
+    isorun_ui::crypt::slab(&p.painter, rect, px);
     let (pad_l, gem, gap) = if compact { (7.0, 8.0 * u, 5.0) } else { (9.0 * u, 8.0 * u, 7.0 * u) };
     let gc = egui::pos2(rect.left() + 1.0 + pad_l + gem / 2.0, rect.center().y);
-    // the gem: a turned square in the light's colour, a dark ring and a glow of it
-    p.painter.circle_filled(gc, gem * 0.9, c.alpha(0.25).to_color32());
-    diamond(&p.painter, gc, gem * 0.7071 + 1.0, rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.8), None);
-    diamond(&p.painter, gc, gem * 0.7071, c, c, c, None);
+    let gr = Rect::from_center_size(gc, Vec2::splat(gem));
+    p.painter.rect_filled(gr.expand(px), 0.0, Color32::BLACK);
+    p.painter.rect_filled(gr, 0.0, c.to_color32());
     let g = chip_galley(p.painter.ctx(), s, u, compact);
     let at = egui::pos2(gc.x + gem / 2.0 + gap, rect.center().y - g.size().y / 2.0);
     let ink = c.mix_oklab(hex(0xffffff), 0.6).to_color32();
-    crate::paint::shadowed_galley(&p.painter, at, g, ink, &[(0.0, 1.0, 1.0, Color32::BLACK)]);
+    isorun_ui::crypt::shadowed(&p.painter, at, g, ink, px);
 }
 
 /// The experience row (`.dock-xp`): the level in its diamond, the track with its tenths.
@@ -1294,198 +1240,76 @@ fn paint_xp(p: &mut Painted, g: &Geom, view: &DockView, fill: f32, u: f32) {
 }
 
 fn paint_track(p: &mut Painted, track: Rect, fill: f32, u: f32, compact: bool) {
-    let r = if compact { 4.0 } else { 4.0 * u };
-    p.boxes.paint_box(
-        &p.painter,
-        "xp-track",
-        track,
-        &BoxStyle {
-            layers: vec![Layer::Solid(IRON_DEEP)],
-            radius: [r; 4],
-            border: Border::all(1.0, hex(0x3a3128)),
-            insets: vec![inset(0.0, 1.0, 2.0, 0.0, hex(0x000000))],
-            ..Default::default()
-        },
-    );
-    let inner = track.shrink(1.0);
-    let w = inner.width() * fill.clamp(0.0, 1.0);
-    if w > 0.0 {
-        let fr = Rect::from_min_size(inner.min, egui::vec2(w, inner.height()));
-        crate::paint::gradient_rect(&p.painter, fr, true, &[(0.0, hex(0xf1d58e)), (0.6, hex(0xc08d34)), (1.0, hex(0x8a611c))]);
-    }
-    // the tenths: a dark line at the end of every tenth of the track
-    for i in 1..=10 {
-        let x = inner.left() + inner.width() * i as f32 / 10.0;
-        p.painter.rect_filled(Rect::from_min_max(egui::pos2(x - 1.0, inner.top()), egui::pos2(x, inner.bottom())), 0.0, rgba(0, 0, 0, 0.75).to_color32());
+    // the Crypt look's experience bar (isorun_ui::crypt::bar), its tenths marked
+    let px = art_px(&p.painter, if compact { 1.0 } else { u }) * 0.5;
+    isorun_ui::crypt::bar(&p.painter, track, isorun_ui::crypt::Fill::Xp, fill, px, None);
+    let inner = track.shrink(px);
+    for i in 1..10 {
+        let x = (inner.left() + inner.width() * i as f32 / 10.0).round();
+        p.painter.rect_filled(Rect::from_min_max(egui::pos2(x - px, inner.top()), egui::pos2(x, inner.bottom())), 0.0, rgba(0, 0, 0, 0.6).to_color32());
     }
 }
 
-/// `.orb`: the stone ring, the well, the liquid at its level, the glass, the numbers.
+/// `.orb`, as the Crypt look draws it: a framed block (isorun_ui::crypt), a pixel heart or drop,
+/// the numbers large, and a bar of blood or mana at the level; poison's part of it green under
+/// the level it will leave; the bar flickers when health is low.
 #[allow(clippy::too_many_arguments)]
 fn paint_orb(p: &mut Painted, rect: Rect, hp: bool, fill: f32, poison: Option<f32>, (now_v, of): (i64, i64), none: bool, low: bool, now: f64, u: f32) {
-    let size = rect.width();
-    // `.orb::before`: the stone
-    crate::paint::outer_shadow(&p.painter, rect, [size / 2.0; 4], outer(0.0, 6.0 * u, 18.0 * u, 0.0, rgba(0, 0, 0, 0.75)));
-    p.painter.circle_filled(rect.center(), size / 2.0 + 1.0, Color32::BLACK);
-    p.boxes.paint_box(
-        &p.painter,
-        "orb-stone",
-        rect,
-        &BoxStyle {
-            layers: vec![
-                Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.5), vec![s(TRANSPARENT, 0.6), s(rgba(0, 0, 0, 0.5), 0.61), s(TRANSPARENT, 0.66)]),
-                Layer::Conic(
-                    200.0,
-                    (0.5, 0.5),
-                    vec![sa(hex(0x3a3329)), s(hex(0x121110), 0.25), s(hex(0x2c2620), 0.5), s(hex(0x0f0e0d), 0.75), sa(hex(0x3a3329))],
-                ),
-            ],
-            radius: [size / 2.0; 4],
-            border: Border::all(1.0, BRONZE_DIM),
-            insets: vec![inset(0.0, 0.0, 0.0, 3.0 * u, rgba(0, 0, 0, 0.35))],
-            ..Default::default()
-        },
-    );
-    // `.orb-well`: inset 10%, its rings outside it
-    let well = rect.shrink(size * 0.1);
-    let wr = well.width() / 2.0;
-    p.painter.circle_filled(well.center(), wr + 4.0 * u, Color32::BLACK);
-    p.painter.circle_filled(well.center(), wr + 3.0 * u, BRONZE.to_color32());
-    p.painter.circle_filled(well.center(), wr + 1.0, Color32::BLACK);
-    p.boxes.paint_box(
-        &p.painter,
-        "orb-well",
-        well,
-        &BoxStyle {
-            layers: vec![Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.4), vec![sa(hex(0x151313)), s(hex(0x050404), 0.75)])],
-            ..Default::default()
-        }
-        .round(wr),
-    );
-    // the liquid: a well-sized box moved down by what is missing, seen through the well
-    let liquid = liquid_texture(p, well.size(), hp, u);
-    let level = well.top() + well.height() * (1.0 - fill);
-    let tex_rect = well.translate(egui::vec2(0.0, well.height() * (1.0 - fill)));
-    crate::paint::textured_polygon(&p.painter, &circle_below(well.center(), wr, level), liquid, tex_rect, Color32::WHITE);
+    use isorun_ui::crypt;
+    let px = art_px(&p.painter, u);
+    let block = rect.shrink2(egui::vec2(0.0, rect.height() * 0.12));
+    crypt::window(&p.painter, block, px);
+    let inner = block.shrink(crypt::frame_width(px) + 2.0 * px);
+    // the bar along the foot
+    let bar_h = (inner.height() * 0.24).max(6.0 * px);
+    let bar = Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - bar_h), inner.max);
+    crypt::bar(&p.painter, bar, if hp { crypt::Fill::Blood } else { crypt::Fill::Mana }, fill, px, low.then_some(now));
     if let Some(pf) = poison {
-        // `.orb-poison`: a green wash from the level poison will leave, under a dashed line
-        let py = well.top() + well.height() * (1.0 - pf);
-        let band = p.boxes.texture(p.painter.ctx(), "orb-poison", well.size(), || BoxStyle {
-            layers: vec![Layer::Linear(180.0, vec![sa(rgba(110, 200, 40, 0.18)), s(TRANSPARENT, 0.3)])],
-            ..Default::default()
-        });
-        crate::paint::textured_polygon(
-            &p.painter,
-            &circle_below(well.center(), wr, py),
-            band.id(),
-            well.translate(egui::vec2(0.0, py - well.top())),
-            Color32::WHITE,
-        );
-        let dy = py - well.center().y;
-        if dy.abs() < wr {
-            let half = (wr * wr - dy * dy).sqrt();
-            let mut x = well.center().x - half;
-            while x < well.center().x + half {
-                let e = (x + 6.0).min(well.center().x + half);
-                p.painter.line_segment([egui::pos2(x, py + 1.0), egui::pos2(e, py + 1.0)], egui::Stroke::new(2.0, hex(0x8ae234).to_color32()));
-                x += 12.0;
-            }
+        // the part poison will take: from the level it will leave up to the fill, green
+        let track = bar.shrink(px);
+        let (a, b) = (track.left() + track.width() * pf.clamp(0.0, 1.0), track.left() + track.width() * fill.clamp(0.0, 1.0));
+        if b > a {
+            p.painter.rect_filled(Rect::from_min_max(egui::pos2(a, track.top()), egui::pos2(b, track.bottom())), 0.0, rgba(110, 200, 40, 0.55).to_color32());
         }
     }
-    // `.orb-glass`
-    p.boxes.paint_box(
-        &p.painter,
-        "orb-glass",
-        well,
-        &BoxStyle {
-            layers: vec![
-                Layer::Radial(RadialSize::Ellipse(0.3, 0.13), (0.4, 0.15), vec![sa(rgba(255, 255, 255, 0.26)), s(TRANSPARENT, 0.75)]),
-                Layer::Radial(RadialSize::Ellipse(0.5, 0.14), (0.5, 0.92), vec![sa(rgba(255, 255, 255, 0.1)), s(TRANSPARENT, 0.7)]),
-                Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.45), vec![s(TRANSPARENT, 0.55), s(rgba(0, 0, 0, 0.6), 1.0)]),
-            ],
-            ..Default::default()
-        }
-        .round(wr),
-    );
-    // `.orb-rim`: the low health pulse, a red glow round the well
-    if low {
-        let t = (now % 1.8) as f32 / 0.9;
-        let k = if t <= 1.0 { t } else { 2.0 - t };
-        let o = cubic_bezier((0.42, 0.0, 0.58, 1.0), k);
-        let glow = egui::epaint::RectShape::filled(
-            well.expand(3.0 * u),
-            egui::CornerRadius::same((wr + 3.0 * u).min(255.0) as u8),
-            rgba(255, 50, 30, 0.85 * o).to_color32(),
-        )
-        .with_blur_width(16.0 * u);
-        p.painter.add(glow);
-        p.painter.circle_filled(well.center(), wr - 1.0, Color32::TRANSPARENT);
-    }
-    // `.orb-text`: 700 20 units of Cinzel, the slash and the maximum fainter
+    // the icon and the numbers above the bar
+    let top = Rect::from_min_max(inner.min, egui::pos2(inner.right(), bar.top() - px));
+    let ip = (px * 1.5).round().max(1.0);
+    let (rows, colour): (&[&str], Color32) = if hp {
+        (&[".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."], hex(0xa8231b).to_color32())
+    } else {
+        (&["..X..", "..X..", ".XXX.", "XXXXX", "XXXXX", "XXXXX", ".XXX."], hex(0x2f5aa8).to_color32())
+    };
+    let icon_w = rows[0].len() as f32 * ip;
+    let icon_h = rows.len() as f32 * ip;
     let ctx = p.painter.ctx().clone();
-    let alpha = if none { 0.35 } else { 1.0 };
-    let ink = hex(0xfbf4e6);
+    let alpha = if none { 0.4 } else { 1.0 };
     let mut job = egui::text::LayoutJob::default();
-    let fmt = |size: f32, a: f32| egui::TextFormat {
-        font_id: style::font(Face::Caps700, size),
-        color: ink.alpha(a * alpha).to_color32(),
-        extra_letter_spacing: 0.02 * size,
+    let fmt = |size: f32, c: C| egui::TextFormat {
+        font_id: style::font(Face::MonoBold, size),
+        color: c.alpha(alpha).to_color32(),
         valign: egui::Align::BOTTOM,
         ..Default::default()
     };
-    job.append(&now_v.to_string(), 0.0, fmt(20.0 * u, 1.0));
-    job.append("/", 0.12 * 20.0 * u, fmt(20.0 * u, 0.55));
-    job.append(&of.to_string(), 0.12 * 20.0 * u, fmt(16.0 * u, 0.75));
+    let big = (top.height() * 0.62).min(30.0 * u).max(12.0);
+    job.append(&now_v.to_string(), 0.0, fmt(big, INK));
+    job.append(&format!("/{of}"), 0.0, fmt((big * 0.55).round(), INK_DIM));
     let g = ctx.fonts_mut(|f| f.layout_job(job));
-    let at = rect.center() - g.size() / 2.0;
-    for (dx, dy, a) in [(0.0, 1.0, 0.9), (1.5, 0.0, 0.35), (-1.5, 0.0, 0.35), (0.0, -1.5, 0.35), (0.0, 2.5, 0.35)] {
-        p.painter.galley_with_override_text_color(at + egui::vec2(dx, dy), g.clone(), Color32::BLACK.gamma_multiply(a * alpha));
-    }
-    p.painter.galley(at, g, Color32::WHITE);
-}
-
-/// The liquid's own texture: its colour (`.orb.hp .orb-liquid`, `.orb.mp`) and the light along
-/// its top (`::before`).
-fn liquid_texture(p: &mut Painted, size: Vec2, hp: bool, u: f32) -> egui::TextureId {
-    let key = if hp { "orb-liquid-hp" } else { "orb-liquid-mp" };
-    let t = p.boxes.texture(p.painter.ctx(), key, size, || {
-        let (glow, top, mid, bottom, shine) = if hp {
-            (rgba(255, 120, 90, 0.35), hex(0xc8222c), hex(0x8c0f17), hex(0x4b060b), (255, 190, 170, 0.55))
-        } else {
-            (rgba(120, 170, 255, 0.35), hex(0x2f62d8), hex(0x173a99), hex(0x0a1a52), (190, 215, 255, 0.6))
-        };
-        let band = 10.0 * u;
-        BoxStyle {
-            layers: vec![
-                // the shine: a band 10 units deep at the top, bright for two points then fading
-                Layer::Linear(
-                    180.0,
-                    vec![
-                        sp(rgba(shine.0, shine.1, shine.2, shine.3), 0.0),
-                        sp(rgba(shine.0, shine.1, shine.2, 0.12), 2.0),
-                        sp(rgba(shine.0, shine.1, shine.2, 0.0), band),
-                        sp(TRANSPARENT, band),
-                    ],
-                ),
-                Layer::Radial(RadialSize::CircleFarthest, (0.5, 1.2), vec![sa(glow), s(TRANSPARENT, 0.55)]),
-                Layer::Linear(180.0, vec![sa(top), s(mid, 0.55), sa(bottom)]),
-            ],
-            ..Default::default()
+    let total = icon_w + 3.0 * px + g.size().x;
+    let x0 = (top.center().x - total / 2.0).max(top.left());
+    let iy = top.center().y - icon_h / 2.0;
+    for (y, row) in rows.iter().enumerate() {
+        for (x, ch) in row.chars().enumerate() {
+            if ch == 'X' {
+                p.painter.rect_filled(
+                    Rect::from_min_size(egui::pos2(x0 + x as f32 * ip, iy + y as f32 * ip), Vec2::splat(ip)),
+                    0.0,
+                    colour.gamma_multiply(alpha),
+                );
+            }
         }
-    });
-    t.id()
-}
-
-/// The part of a circle below `level`, as a convex polygon.
-fn circle_below(c: Pos2, r: f32, level: f32) -> Vec<Pos2> {
-    let dy = (level - c.y).clamp(-r, r);
-    if dy >= r {
-        return vec![];
     }
-    let a0 = (dy / r).asin();
-    let (start, end) = (a0, std::f32::consts::PI - a0);
-    let n = 48;
-    (0..=n).map(|i| start + (end - start) * i as f32 / n as f32).map(|a| c + egui::vec2(a.cos(), a.sin()) * r).collect()
+    crypt::shadowed(&p.painter, egui::pos2(x0 + icon_w + 3.0 * px, top.center().y - g.size().y / 2.0), g, Color32::WHITE, px / 2.0);
 }
 
 // ---------------------------------------------------------------------------- compact
@@ -1643,71 +1467,30 @@ impl CompactGeom {
     }
 }
 
-/// The compact dock's bar in place of an orb.
+/// The compact dock's bar in place of an orb: the Crypt look's textured bar (isorun_ui::crypt),
+/// poison's level marked green, the numbers over it.
 #[allow(clippy::too_many_arguments)]
 fn paint_bar_orb(p: &mut Painted, rect: Rect, hp: bool, fill: f32, poison: Option<f32>, (now_v, of): (i64, i64), none: bool, landscape: bool) {
-    // `.orb-well`: rounded 3, a black and a bronze ring outside
-    p.painter.rect_filled(rect.expand(2.0), 4.0, BRONZE_DIM.to_color32());
-    p.painter.rect_filled(rect.expand(1.0), 3.5, Color32::BLACK);
-    p.boxes.paint_box(
-        &p.painter,
-        "bar-well",
-        rect,
-        &BoxStyle {
-            layers: vec![Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.4), vec![sa(hex(0x151313)), s(hex(0x050404), 0.75)])],
-            ..Default::default()
-        }
-        .round(3.0),
-    );
-    let w = rect.width() * fill.clamp(0.0, 1.0);
-    if w > 0.0 {
-        let (top, mid, bottom) = if hp { (hex(0xe0404a), hex(0xa3151e), hex(0x5e0a10)) } else { (hex(0x4a7ff0), hex(0x1d48b5), hex(0x0e2466)) };
-        let fr = Rect::from_min_size(rect.min, egui::vec2(w, rect.height()));
-        let key = if hp { "bar-hp" } else { "bar-mp" };
-        // the liquid's texture is the whole bar moved left by what is missing, rounded at its ends
-        let t = p.boxes.texture(p.painter.ctx(), key, rect.size(), || {
-            BoxStyle { layers: vec![Layer::Linear(180.0, vec![sa(top), s(mid, 0.55), sa(bottom)])], ..Default::default() }.round(3.0)
-        });
-        let uv = Rect::from_min_max(egui::pos2(1.0 - fill, 0.0), egui::pos2(1.0, 1.0));
-        p.painter.image(t.id(), fr, uv, Color32::WHITE);
-    }
+    let px = art_px(&p.painter, 1.0) * 0.5;
+    isorun_ui::crypt::ring(&p.painter, rect, px, isorun_ui::crypt::colour::OUTLINE);
+    isorun_ui::crypt::bar(&p.painter, rect, if hp { isorun_ui::crypt::Fill::Blood } else { isorun_ui::crypt::Fill::Mana }, fill, px, None);
     if let Some(pf) = poison {
         let x = rect.left() + rect.width() * pf;
-        let mut y = rect.top();
-        while y < rect.bottom() {
-            p.painter.line_segment([egui::pos2(x, y), egui::pos2(x, (y + 3.0).min(rect.bottom()))], egui::Stroke::new(2.0, hex(0x8ae234).to_color32()));
-            y += 6.0;
-        }
+        p.painter.rect_filled(Rect::from_min_max(egui::pos2(x - px, rect.top()), egui::pos2(x + px, rect.bottom())), 0.0, hex(0x8ae234).to_color32());
     }
-    // `.orb-glass`, flat: light at the top, dark at the foot
-    p.boxes.paint_box(
-        &p.painter,
-        "bar-glass",
-        rect,
-        &BoxStyle {
-            layers: vec![Layer::Linear(180.0, vec![sa(rgba(255, 255, 255, 0.2)), s(TRANSPARENT, 0.45), sa(rgba(0, 0, 0, 0.3))])],
-            ..Default::default()
-        }
-        .round(3.0),
-    );
     let size = if landscape { 11.0 } else { 12.0 };
     let alpha = if none { 0.35 } else { 1.0 };
-    let ink = hex(0xfbf4e6);
     let mut job = egui::text::LayoutJob::default();
-    let fmt = |sz: f32, a: f32| egui::TextFormat {
-        font_id: style::font(Face::Caps700, sz),
-        color: ink.alpha(a * alpha).to_color32(),
-        extra_letter_spacing: 0.02 * sz,
+    let fmt = |sz: f32, c: C| egui::TextFormat {
+        font_id: style::font(Face::MonoBold, sz),
+        color: c.alpha(alpha).to_color32(),
         valign: egui::Align::BOTTOM,
         ..Default::default()
     };
-    job.append(&now_v.to_string(), 0.0, fmt(size, 1.0));
-    job.append("/", 0.12 * size, fmt(size, 0.55));
-    job.append(&of.to_string(), 0.12 * size, fmt(size * 0.8, 0.75));
+    job.append(&now_v.to_string(), 0.0, fmt(size, INK));
+    job.append(&format!("/{of}"), 0.0, fmt(size * 0.85, INK_DIM));
     let g = p.painter.ctx().fonts_mut(|f| f.layout_job(job));
-    let at = rect.center() - g.size() / 2.0;
-    p.painter.galley_with_override_text_color(at + egui::vec2(0.0, 1.0), g.clone(), Color32::BLACK.gamma_multiply(0.9 * alpha));
-    p.painter.galley(at, g, Color32::WHITE);
+    isorun_ui::crypt::shadowed(&p.painter, rect.center() - g.size() / 2.0, g, Color32::WHITE, 1.0);
 }
 
 fn paint_xp_compact(p: &mut Painted, rect: Rect, view: &DockView, fill: f32, landscape: bool) {

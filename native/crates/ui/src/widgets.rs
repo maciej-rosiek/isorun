@@ -19,41 +19,39 @@ pub const fn hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-/// The dock's palette (dock.css `:root`).
+/// The dock's palette, under the web build's names (dock.css `:root`), in the Crypt look's
+/// colours (crate::crypt::colour): the gold and bronze became tarnished brass, the ink bone, the
+/// warm iron a cold one.
 pub mod palette {
     use super::hex;
     use egui::Color32;
-    pub const TRIM: Color32 = hex(0xb8913f);
-    pub const TRIM_DARK: Color32 = hex(0x4a3815);
-    pub const IRON_DEEP: Color32 = hex(0x080707);
-    pub const IRON: Color32 = hex(0x121110);
-    pub const IRON_RAISED: Color32 = hex(0x1a1816);
-    pub const IRON_LINE: Color32 = hex(0x2c2824);
-    pub const BRONZE: Color32 = hex(0x9c7a45);
-    pub const BRONZE_DIM: Color32 = hex(0x4d3d24);
-    pub const BRONZE_BRIGHT: Color32 = hex(0xe8c98a);
-    /// the rules inside a dock popup (`#3a2d16`)
-    pub const RULE: Color32 = hex(0x3a2d16);
-    pub const GOLD: Color32 = hex(0xd8b45f);
-    pub const GOLD_BRIGHT: Color32 = hex(0xf3d98a);
-    pub const INK: Color32 = hex(0xe9e2d0);
-    pub const INK_DIM: Color32 = hex(0x9d9483);
+    pub const TRIM: Color32 = hex(0xa8946c);
+    pub const TRIM_DARK: Color32 = hex(0x3a3226);
+    pub const IRON_DEEP: Color32 = hex(0x08090a);
+    pub const IRON: Color32 = hex(0x121315);
+    pub const IRON_RAISED: Color32 = hex(0x1b1c20);
+    pub const IRON_LINE: Color32 = hex(0x2c2e33);
+    pub const BRONZE: Color32 = hex(0x8f8068);
+    pub const BRONZE_DIM: Color32 = hex(0x3c3e44);
+    pub const BRONZE_BRIGHT: Color32 = hex(0xd1bd8f);
+    /// the rules inside a popup
+    pub const RULE: Color32 = hex(0x2c2e33);
+    pub const GOLD: Color32 = hex(0xd1bd8f);
+    pub const GOLD_BRIGHT: Color32 = hex(0xe8dcc0);
+    pub const INK: Color32 = hex(0xd9cfb8);
+    pub const INK_DIM: Color32 = hex(0x8f887a);
 }
 
 // ---------------------------------------------------------------------------------------- text
 
-/// The weight of every word that is not bold on purpose (styles.css `--text-weight`): a screen at
-/// a device pixel or less per CSS px draws a regular stroke as a single grey pixel, so the text
-/// goes bold there; a high-density screen draws the regular weight crisp.
-pub fn text_family(ctx: &egui::Context) -> FontFamily {
-    if ctx.pixels_per_point() <= 1.5 {
-        crate::fonts::bold()
-    } else {
-        FontFamily::Monospace
-    }
+/// The family of every word that is not bold on purpose: the pixel text face (fonts.rs). DejaVu
+/// went bold on a low-density screen (styles.css `--text-weight`, a regular stroke drew as one
+/// grey pixel there); a pixel face's strokes are whole pixels at any density.
+pub fn text_family(_ctx: &egui::Context) -> FontFamily {
+    FontFamily::Monospace
 }
 
-/// DejaVu Sans Mono at `size` CSS px, in the page's weight.
+/// The text face at `size` CSS px.
 pub fn mono(ctx: &egui::Context, size: f32) -> FontId {
     FontId::new(size, text_family(ctx))
 }
@@ -219,10 +217,23 @@ pub enum Fill {
     Radial((f32, f32), Vec<Stop>),
 }
 
+/// What the Crypt look draws for a panel instead of its CSS box (crate::crypt).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pixel {
+    /// the CSS box as it is
+    None,
+    /// a window: brick in the iron frame, the frame drawn around the box (outside it, so the
+    /// content laid out inside keeps its room)
+    Window,
+    /// a slab: brick in an outline, for cards and prompts
+    Slab,
+}
+
 /// A CSS box's look: background layers (first on top, as CSS lists them), its border, the inset
-/// rings (`box-shadow: inset 0 0 0 Npx colour`) and the drop shadow.
+/// rings (`box-shadow: inset 0 0 0 Npx colour`) and the drop shadow; or the Crypt look's piece.
 #[derive(Clone, Debug)]
 pub struct PanelLook {
+    pub pixel: Pixel,
     pub fills: Vec<Fill>,
     pub border: Stroke,
     pub radius: f32,
@@ -236,6 +247,7 @@ impl PanelLook {
     /// `.hud-dock .popup` (dock.css): crawl's popups in the dock's dark stone with a gold trim.
     pub fn dock_popup() -> Self {
         PanelLook {
+            pixel: Pixel::Window,
             fills: vec![
                 Fill::Radial((0.5, 0.0), vec![(0.0, rgba(120, 90, 40, 0.14)), (0.6, rgba(120, 90, 40, 0.0))]),
                 Fill::Linear(180, vec![(0.0, rgba(27, 22, 18, 0.97)), (1.0, rgba(12, 10, 8, 0.97))]),
@@ -250,6 +262,7 @@ impl PanelLook {
     /// `.popup` (styles.css): the plain look without the dock.
     pub fn popup() -> Self {
         PanelLook {
+            pixel: Pixel::Window,
             fills: vec![Fill::Solid(rgba(10, 10, 14, 0.96))],
             border: Stroke::new(1.0, hex(0x555555)),
             radius: 6.0,
@@ -261,6 +274,7 @@ impl PanelLook {
     /// `.prompt-card`: the yes/no and choice card in the middle of the view.
     pub fn prompt_card() -> Self {
         PanelLook {
+            pixel: Pixel::Slab,
             fills: vec![Fill::Solid(rgba(10, 10, 14, 0.94))],
             border: Stroke::new(1.0, hex(0x555555)),
             radius: 8.0,
@@ -272,6 +286,7 @@ impl PanelLook {
     /// `.popup.newgame`: character creation's parchment-dark frame.
     pub fn newgame(u: f32) -> Self {
         PanelLook {
+            pixel: Pixel::Window,
             fills: vec![
                 Fill::Radial((0.5, 0.0), vec![(0.0, rgba(120, 90, 40, 0.18)), (0.6, rgba(120, 90, 40, 0.0))]),
                 Fill::Linear(180, vec![(0.0, hex(0x1b1612)), (1.0, hex(0x0c0a08))]),
@@ -286,6 +301,12 @@ impl PanelLook {
 
 /// Paint a panel into `rect` (its border box).
 pub fn paint_panel(painter: &Painter, rect: Rect, look: &PanelLook) {
+    let px = crate::crypt::art_px(painter.ctx(), 1.0);
+    match look.pixel {
+        Pixel::Window => return crate::crypt::window_around(painter, rect, px),
+        Pixel::Slab => return crate::crypt::slab(painter, rect, px),
+        Pixel::None => {}
+    }
     let cr = CornerRadius::same(look.radius.round() as u8);
     if let Some((dy, blur, colour)) = look.shadow {
         let shadow = Shadow { offset: [0, dy.round() as i8], blur: blur.min(255.0) as u8, spread: 0, color: colour };
@@ -376,30 +397,29 @@ impl KeycapLook {
 
 /// The width a key cap takes for `text`.
 pub fn keycap_size(ctx: &egui::Context, text: &str, look: &KeycapLook) -> Vec2 {
-    let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), mono_bold(look.size), look.fg));
+    let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), keycap_font(look.size), look.fg));
     let h = (look.min_em * look.size).max(galley.size().y);
     Vec2::new((galley.size().x + 2.0 * look.pad_x).max(look.min_em * look.size), h)
 }
 
-/// Paint a key cap with its top-left at `at`; returns its rect.
+/// A key cap's label face: Silkscreen, a little smaller than the size asked (its capitals are
+/// wide).
+fn keycap_font(size: f32) -> FontId {
+    FontId::new((size * 0.85).round().max(8.0), crate::fonts::caps())
+}
+
+/// Paint a key cap with its top-left at `at`; returns its rect. Every look is the Crypt key: worn
+/// bone with its letter in the well's dark, an outline and a deeper foot (crate::crypt::keycap).
 pub fn keycap(painter: &Painter, at: Pos2, text: &str, look: &KeycapLook) -> Rect {
     let ctx = painter.ctx();
-    let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), mono_bold(look.size), look.fg));
+    let fg = crate::crypt::colour::WELL;
+    let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), keycap_font(look.size), fg));
     let size = keycap_size(ctx, text, look);
-    let rect = Rect::from_min_size(at, size);
-    let cr = CornerRadius::same(look.radius as u8);
-    painter.rect_filled(rect, cr, look.bg);
-    // the border, its bottom edge thicker: the cap's foot
-    painter.rect_stroke(rect, cr, Stroke::new(1.0, look.border), StrokeKind::Inside);
-    if look.foot > 1.0 {
-        let foot = Rect::from_min_max(
-            Pos2::new(rect.left() + look.radius * 0.5, rect.bottom() - look.foot),
-            Pos2::new(rect.right() - look.radius * 0.5, rect.bottom()),
-        );
-        painter.rect_filled(foot, 0.0, look.border);
-    }
-    let text_pos = Pos2::new(rect.center().x - galley.size().x / 2.0, rect.top() + (rect.height() - look.foot + 1.0 - galley.size().y) / 2.0);
-    painter.galley(text_pos, galley, look.fg);
+    let px = crate::crypt::art_px(ctx, 0.5);
+    let rect = Rect::from_min_size(at, size - Vec2::new(0.0, px));
+    crate::crypt::keycap(painter, rect, px, false);
+    let text_pos = Pos2::new(rect.center().x - galley.size().x / 2.0, rect.center().y - galley.size().y / 2.0);
+    painter.galley(text_pos, galley, fg);
     rect
 }
 
@@ -482,39 +502,22 @@ pub fn button(ui: &mut egui::Ui, rect: Rect, id: egui::Id, label: &str, look: Bu
     let painter = ui.painter();
     let ctx = ui.ctx().clone();
     let hovered = resp.hovered();
-    match look {
-        ButtonLook::Plain => {
-            painter.rect_filled(rect, 4.0, rgba(255, 255, 255, if hovered { 0.14 } else { 0.08 }));
-            painter.rect_stroke(rect, 4.0, Stroke::new(1.0, rgba(255, 255, 255, 0.25)), StrokeKind::Inside);
-            let g = ctx.fonts_mut(|f| f.layout_no_wrap(label.to_string(), mono(&ctx, 15.0), hex(0xdddddd)));
-            painter.galley(rect.center() - g.size() / 2.0, g, hex(0xdddddd));
-        }
-        ButtonLook::Bronze | ButtonLook::BronzePrimary => {
-            let primary = look == ButtonLook::BronzePrimary;
-            let shadow = Shadow { offset: [0, 3], blur: 10, spread: 0, color: rgba(0, 0, 0, 0.6) };
-            painter.add(shadow.as_shape(rect, CornerRadius::same(6)));
-            let stops = if primary {
-                vec![(0.0, rgba(74, 58, 30, 0.96)), (1.0, rgba(24, 18, 10, 0.96))]
-            } else {
-                vec![(0.0, rgba(42, 36, 29, 0.95)), (1.0, rgba(14, 12, 9, 0.95))]
-            };
-            paint_texture(painter, rect, 6.0, linear_gradient(&ctx, 180, &stops));
-            painter.rect_stroke(rect, 6.0, Stroke::new(1.0, if primary { palette::BRONZE } else { palette::BRONZE_DIM }), StrokeKind::Inside);
-            let colour = if primary { palette::BRONZE_BRIGHT } else { palette::INK };
-            let g = ctx.fonts_mut(|f| f.layout_no_wrap(label.to_string(), FontId::new(13.0, crate::fonts::caps()), colour));
-            painter.galley(rect.center() - g.size() / 2.0, g, colour);
-        }
-        ButtonLook::RoundClose => {
-            let shadow = Shadow { offset: [0, 2], blur: 8, spread: 0, color: rgba(0, 0, 0, 0.6) };
-            let r = (rect.width() / 2.0).round() as u8;
-            painter.add(shadow.as_shape(rect, CornerRadius::same(r)));
-            let tex = radial_gradient(&ctx, (0.5, 0.3), 1.0, &[(0.0, rgba(40, 36, 31, 0.92)), (0.8, rgba(10, 9, 8, 0.92))]);
-            paint_texture(painter, rect, rect.width() / 2.0, tex);
-            painter.circle_stroke(rect.center(), rect.width() / 2.0 - 0.5, Stroke::new(1.0, palette::BRONZE_DIM));
-            let g = ctx.fonts_mut(|f| f.layout_no_wrap(label.to_string(), mono_bold(16.0), palette::BRONZE_BRIGHT));
-            painter.galley(rect.center() - g.size() / 2.0, g, palette::BRONZE_BRIGHT);
-        }
-    }
+    // every look is a Crypt button (crate::crypt::button): grained stone, oxblood for the primary
+    let px = crate::crypt::art_px(&ctx, 1.0);
+    let face = match look {
+        ButtonLook::BronzePrimary => crate::crypt::Button::Primary,
+        _ if hovered => crate::crypt::Button::Hover,
+        _ => crate::crypt::Button::Normal,
+    };
+    crate::crypt::button(painter, rect, face, px, ctx.input(|i| i.time));
+    let font = match look {
+        ButtonLook::Plain => mono(&ctx, 15.0),
+        ButtonLook::RoundClose => mono_bold(16.0),
+        ButtonLook::Bronze | ButtonLook::BronzePrimary => mono_bold(14.0),
+    };
+    let colour = face.text();
+    let g = ctx.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font, colour));
+    crate::crypt::shadowed(painter, rect.center() - g.size() / 2.0, g, colour, px / 2.0);
     resp
 }
 

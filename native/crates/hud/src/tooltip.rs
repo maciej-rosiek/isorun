@@ -4,7 +4,7 @@
 //! the dock and the screens wear beside their buttons.
 
 use crate::glyphs::{glyph_size, paint_glyph, Glyph, PadKind};
-use crate::paint::{hex, inset, outer, rgba, s, sa, BoxCache, BoxStyle, Layer, RadialSize, C, TRANSPARENT};
+use crate::paint::{hex, BoxCache, C};
 use crate::style::{Face, TextStyle, BETTER, BRONZE, BRONZE_BRIGHT, INK_DIM, WORSE};
 use egui::{Color32, Painter, Pos2, Rect, Vec2};
 use std::sync::Arc;
@@ -126,7 +126,10 @@ impl KeycapSize {
 
 fn keycap_galley(ctx: &egui::Context, key: &str, size: KeycapSize) -> Arc<egui::Galley> {
     let wide = key.chars().count() > 1;
-    TextStyle::new(Face::MonoBold, if wide { size.wide_font } else { size.font }, hex(0xefe4cc)).galley(ctx, key, None)
+    // the Crypt key cap's label: Silkscreen, a little smaller (its capitals are wide), in the
+    // well's dark on the worn bone
+    let f = if wide { size.wide_font } else { size.font };
+    TextStyle::new(Face::Caps400, (f * 0.85).round().max(7.0), hex(0x121315)).galley(ctx, key, None)
 }
 
 /// How wide a row of keycaps is.
@@ -139,24 +142,18 @@ pub fn keycaps_width(ctx: &egui::Context, keys: &[String], size: KeycapSize, u: 
 }
 
 /// A row of keycaps with its top-left corner at `at`; returns its width.
-pub fn paint_keycaps(painter: &Painter, boxes: &mut BoxCache, at: Pos2, keys: &[String], size: KeycapSize, u: f32) -> f32 {
+pub fn paint_keycaps(painter: &Painter, _boxes: &mut BoxCache, at: Pos2, keys: &[String], size: KeycapSize, u: f32) -> f32 {
     let ctx = painter.ctx();
     let mut x = at.x;
     for k in keys {
         let g = keycap_galley(ctx, k, size);
         let w = (g.size().x + 2.0 * size.pad).max(size.min_w);
         let rect = Rect::from_min_size(egui::pos2(x, at.y), egui::vec2(w, size.h));
-        let style = BoxStyle {
-            layers: vec![Layer::Linear(180.0, vec![sa(hex(0x3b342b)), sa(hex(0x1b1814))])],
-            radius: [3.0 * u; 4],
-            border: crate::paint::Border { w: [1.0, 1.0, 2.0 * u, 1.0], c: [hex(0x5d4f39); 4] },
-            outers: vec![outer(0.0, 1.0, 0.0, 0.0, hex(0x000000))],
-            ..Default::default()
-        };
-        boxes.paint_box(painter, "keycap", rect, &style);
-        // the text centred in the box above the thicker bottom border
-        let inner = Rect::from_min_max(rect.min, egui::pos2(rect.max.x, rect.max.y - 2.0 * u + 1.0));
-        painter.galley(inner.center() - g.size() / 2.0, g, Color32::WHITE);
+        // the Crypt key (isorun_ui::crypt::keycap): worn bone, an outline, a deeper foot
+        let px = isorun_ui::crypt::art_px(ctx, (0.5 * u).max(0.5));
+        let face = Rect::from_min_max(rect.min, egui::pos2(rect.max.x, rect.max.y - 1.5 * px));
+        isorun_ui::crypt::keycap(painter, face, px, false);
+        painter.galley(face.center() - g.size() / 2.0, g, Color32::WHITE);
         x += w + 3.0 * u;
     }
     (x - at.x - 3.0 * u).max(0.0)
@@ -370,31 +367,14 @@ pub fn layout_card(ctx: &egui::Context, tip: &Tip, kind: CardKind, u: f32, pad: 
     Card { size: egui::vec2(width, y.ceil()), items, kind, u }
 }
 
-/// `.tip-card`'s box
-fn card_style(kind: CardKind, u: f32) -> BoxStyle {
-    let mut st = BoxStyle {
-        layers: vec![
-            Layer::Radial(RadialSize::EllipseFarthest, (0.5, 0.0), vec![sa(rgba(150, 110, 50, 0.14)), s(TRANSPARENT, 0.65)]),
-            Layer::Linear(180.0, vec![sa(hex(0x1b1714)), sa(hex(0x0b0908))]),
-        ],
-        radius: [3.0 * u; 4],
-        border: crate::paint::Border::all(1.0, hex(0x5b4728)),
-        insets: vec![inset(0.0, 0.0, 0.0, 1.0, hex(0x000000)), inset(0.0, 0.0, 0.0, 3.0 * u, rgba(184, 145, 63, 0.08))],
-        outers: vec![outer(0.0, 8.0 * u, 28.0 * u, 0.0, rgba(0, 0, 0, 0.85))],
-        ..Default::default()
-    };
-    if kind == CardKind::Equipped {
-        st.border = crate::paint::Border::all(1.0, hex(0x3d3324));
-    }
-    st
-}
-
 impl Card {
     pub fn paint(&self, painter: &Painter, boxes: &mut BoxCache, at: Pos2, pad: PadKind) {
         let u = self.u;
         let rect = Rect::from_min_size(at, self.size);
         let key = if self.kind == CardKind::Equipped { "tip-card-equipped" } else { "tip-card" };
-        boxes.paint_box(painter, key, rect, &card_style(self.kind, u));
+        // the Crypt slab (isorun_ui::crypt): brick in an outline
+        let _ = (key, &boxes);
+        isorun_ui::crypt::slab(painter, rect, isorun_ui::crypt::art_px(painter.ctx(), (0.5 * u).max(0.5)));
         // `.equipped` is the same card a little darker (filter: brightness(0.92))
         let dim = if self.kind == CardKind::Equipped { 0.92 } else { 1.0 };
         for (off, item) in &self.items {
@@ -410,10 +390,10 @@ impl Card {
                 }
                 Item::Rule(w) => {
                     let r = Rect::from_min_size(p, egui::vec2(*w - 2.0 * 16.0 * u, 1.0)).translate(egui::vec2(16.0 * u, 0.0));
-                    crate::paint::gradient_rect(painter, r, false, &[(0.0, TRANSPARENT), (0.2, hex(0x6b5530)), (0.8, hex(0x6b5530)), (1.0, TRANSPARENT)]);
+                    painter.rect_filled(r, 0.0, hex(0x3c3e44).to_color32());
                 }
                 Item::KeysRule(w) => {
-                    painter.rect_filled(Rect::from_min_size(p, egui::vec2(*w, 1.0)), 0.0, hex(0x2c2419).to_color32());
+                    painter.rect_filled(Rect::from_min_size(p, egui::vec2(*w, 1.0)), 0.0, hex(0x2c2e33).to_color32());
                 }
                 Item::Keycaps(keys) => {
                     paint_keycaps(painter, boxes, p, keys, KeycapSize::base(u), u);

@@ -70,11 +70,11 @@ and `tools/build/brand.mjs` builds the favicon, the README's wordmark and the
 app icons from it. DCSS's tile art (`rltiles`) is released under CC0 by
 the DCSS team and its artists.
 
-The name beside it is set in Grenze Gotisch Bold by Omnibus-Type, under the
-SIL Open Font License 1.1 (`assets/fonts/OFL.txt`): the title screen loads
-`native/crates/ui/assets/fonts/grenze-gotisch-700-latin.ttf`, and the brand tool
-outlines the word from `assets/fonts/GrenzeGotisch-Bold.ttf` so the wordmark
-and icons need no font installed to render.
+The wordmark and icons are set in Grenze Gotisch Bold by Omnibus-Type, under
+the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`): the brand tool outlines
+the word from `assets/fonts/GrenzeGotisch-Bold.ttf` so they need no font
+installed to render. In the app the name is set in Silkscreen, with the rest of
+the pixel look.
 
 ## Derived from the DCSS WebTiles client
 
@@ -141,10 +141,20 @@ upstream and a JSPI-only build.
   interface and the renderer; the Rust crates `native/Cargo.lock` lists, each under its own
   licence.
 - Grenze Gotisch by Omnibus-Type (SIL Open Font License 1.1,
-  `assets/fonts/OFL.txt`): the title face, as described above.
+  `assets/fonts/OFL.txt`): the wordmark and icons, as described above.
 - Cinzel by Natanael Gama, The Cinzel Project Authors (SIL Open Font License 1.1,
-  `assets/fonts/Cinzel-OFL.txt`): the small capitals of the dock, its screens and tooltips,
-  `native/crates/ui/assets/fonts/cinzel-latin.ttf` and `native/crates/hud/assets/fonts/cinzel-*.ttf`.
+  `assets/fonts/Cinzel-OFL.txt`): the brand tool's lettering.
+- Pixelify Sans by The Pixelify Sans Project Authors (SIL Open Font License
+  1.1, `native/crates/ui/assets/fonts/PIXELIFY-SANS-OFL.txt`): the app's text and numbers,
+  `pixelify-sans-{400,700}.ttf`, static instances of the variable font cut with fontTools'
+  `varLib.instancer` (egui reads only a font's default instance).
+- Tiny5 by The Tiny5 Project Authors (SIL Open Font License 1.1,
+  `native/crates/ui/assets/fonts/TINY5-OFL.txt`): the text with the "Pixel font" setting on,
+  `tiny5-400.ttf`, its default instance cut the same way.
+- Silkscreen by The Silkscreen Project Authors (SIL Open Font License 1.1,
+  `native/crates/ui/assets/fonts/SILKSCREEN-OFL.txt`): titles, nameplates, labels and key caps.
+- DejaVu Sans Mono (`native/crates/ui/assets/fonts/DEJAVU-LICENSE.txt`): crawl's columned
+  text screens, and every face's fallback.
 - Sounds, in `native/assets/audio/` (re-encoded to mono or stereo Ogg Vorbis, trimmed and
   normalised in loudness, otherwise as published). Everything below is CC0 (public domain):
   - Kenney, [Impact Sounds](https://kenney.nl/assets/impact-sounds) (CC0): `sfx/step1-5`

@@ -1,5 +1,6 @@
 //! Isorun's UI toolkit on egui: what every screen of the native app shares.
 
+pub mod crypt;
 pub mod fonts;
 pub mod fullscreen;
 pub mod harness;

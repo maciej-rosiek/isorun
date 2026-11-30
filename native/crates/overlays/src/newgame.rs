@@ -204,7 +204,8 @@ impl Overlays {
         let width = (0.96 * screen.w()).min(1500.0 * u).floor();
         let width = if screen.compact() { screen.w() - 12.0 } else { width };
         let max_h = if screen.compact() { screen.h() - 12.0 } else { 0.94 * screen.h() };
-        let title_font = FontId::new(34.0 * u, isorun_ui::fonts::caps());
+        // Silkscreen's capitals are wide: 24 units holds what Cinzel did at 34
+        let title_font = FontId::new((24.0 * u).round(), isorun_ui::fonts::caps());
         let doll = tiles::doll(p.data.get("doll"));
         let doll_w = if doll.is_empty() { 0.0 } else { 96.0 + 0.6 * 34.0 * u };
         // a long title ("... Please select your background.") wraps on a narrow screen
@@ -326,16 +327,8 @@ impl Overlays {
         frame::layer(ctx, egui::Id::unique(("isorun-newgame", key)), rect, |ui, _| {
             let pt = ui.painter().clone();
             widgets::paint_panel(&pt, rect, &PanelLook::newgame(u));
-            // faint lines across the parchment
-            let stripes = pt.with_clip_rect(rect.shrink(1.0));
-            let mut sy = rect.top() + 1.0;
-            while sy < rect.bottom() {
-                stripes.rect_filled(Rect::from_min_size(Pos2::new(rect.left(), sy), Vec2::new(width, 2.0)), 0.0, rgba(255, 255, 255, 0.012));
-                sy += 6.0;
-            }
-            // the title, centred, the doll before it
+            // the title, centred, the doll before it (on the brick: no wash behind it)
             let head = Rect::from_min_size(rect.min + Vec2::splat(1.0), Vec2::new(width - 2.0, head_h));
-            widgets::paint_texture(&pt, head, 0.0, widgets::linear_gradient(ui.ctx(), 180, &[(0.0, rgba(60, 45, 20, 0.5)), (1.0, rgba(60, 45, 20, 0.0))]));
             let content_w = title.size().x + if doll.is_empty() { 0.0 } else { 96.0 + 0.6 * 34.0 * u };
             let mut x = head.center().x - content_w / 2.0;
             let cy = head.top() + 16.0 * u + (head_h - 20.0 * u) / 2.0;
@@ -420,7 +413,7 @@ impl Overlays {
                     hovered_id = Some(l.id.clone());
                 }
                 if resp.hovered() && shown_id.as_deref() != Some(l.id.as_str()) {
-                    widgets::outline(&cp, l.rect.shrink(1.0), 4.0 * u, palette::BRONZE);
+                    isorun_ui::crypt::ring(&cp, l.rect, 2.0, isorun_ui::crypt::colour::BRASS);
                 }
                 if resp.clicked() {
                     clicked_id = Some(l.id.clone());
@@ -439,17 +432,7 @@ impl Overlays {
             } else {
                 pt.rect_filled(Rect::from_min_size(Pos2::new(details.left() - 1.0, details.top()), Vec2::new(1.0, details.height())), 0.0, palette::RULE);
             }
-            widgets::paint_texture(
-                &pt,
-                details,
-                0.0,
-                widgets::radial_gradient(
-                    ui.ctx(),
-                    (0.5, 0.2),
-                    details.width() / details.height().max(1.0),
-                    &[(0.0, rgba(120, 90, 40, 0.16)), (0.7, rgba(120, 90, 40, 0.0))],
-                ),
-            );
+            isorun_ui::crypt::well(&pt, details, isorun_ui::crypt::art_px(ui.ctx(), 0.5 * u.max(1.0)));
             let dp = pt.with_clip_rect(details);
             let shown = shown_id.as_ref().and_then(|id| lays.iter().find(|l| &l.id == id)).map(|l| l.index);
             if let Some(i) = shown {
@@ -516,33 +499,32 @@ fn spaced_wrapped(ctx: &egui::Context, text: &str, font: FontId, spacing: f32, c
 /// One button of the grid (`.newgame .button`).
 #[allow(clippy::too_many_arguments)]
 fn draw_button(_ui: &egui::Ui, p: &egui::Painter, icons: &mut isorun_ui::tiles::TileIcons, b: &Button, r: Rect, on: bool, u: f32, font: f32, ts: f32) {
+    use isorun_ui::crypt;
     let ctx = p.ctx().clone();
+    // crawl's highlight 7: a choice it does not recommend for this pick, quiet but readable
     let dim = b.highlight == 7 && !on;
-    let fade = |c: Color32| if dim { c.gamma_multiply(0.5) } else { c };
-    let r = if on { r.translate(Vec2::new(2.0 * u, 0.0)) } else { r };
-    let radius = 4.0 * u;
-    if on {
-        p.add(
-            egui::epaint::Shadow { offset: [0, 0], blur: (14.0 * u) as u8, spread: 0, color: rgba(232, 201, 138, 0.35) }
-                .as_shape(r, egui::CornerRadius::same(radius as u8)),
-        );
-        widgets::paint_texture(p, r, radius, widgets::linear_gradient(&ctx, 180, &[(0.0, rgba(120, 90, 40, 0.55)), (1.0, rgba(60, 45, 20, 0.55))]));
-        p.rect_stroke(r.shrink(1.0), radius, egui::Stroke::new(1.0, rgba(255, 230, 170, 0.25)), egui::StrokeKind::Inside);
-        p.rect_stroke(r, radius, egui::Stroke::new(1.0, palette::GOLD_BRIGHT), egui::StrokeKind::Inside);
+    let fade = |c: Color32| if dim { crypt::colour::QUIET_TEXT } else { c };
+    let px = crypt::art_px(&ctx, (0.5 * u).max(0.5));
+    // the Crypt look's buttons: grained stone; the cursor's pressed in with a brass ring and the
+    // pixel cursor beside it; the ones crawl does not recommend flat
+    let look = if on {
+        crypt::Button::Selected
+    } else if dim {
+        crypt::Button::Quiet
     } else {
-        widgets::paint_texture(p, r, radius, widgets::linear_gradient(&ctx, 180, &[(0.0, fade(palette::IRON_RAISED)), (1.0, fade(palette::IRON))]));
-        p.rect_stroke(r, radius, egui::Stroke::new(1.0, fade(palette::IRON_LINE)), egui::StrokeKind::Inside);
-        p.rect_filled(Rect::from_min_size(r.min + Vec2::new(radius, 1.0), Vec2::new(r.width() - 2.0 * radius, 1.0)), 0.0, rgba(255, 255, 255, 0.04));
+        crypt::Button::Normal
+    };
+    crypt::button(p, r, look, px, 0.0);
+    if on {
+        crypt::cursor(p, Pos2::new(r.left() - 7.0 * px, r.center().y), px);
     }
     if b.highlight == 2 {
-        // a recommended choice: a green edge on the left
-        p.rect_filled(
-            Rect::from_min_size(r.min, Vec2::new(3.0 * u, r.height())),
-            egui::CornerRadius { nw: radius as u8, sw: radius as u8, ne: 0, se: 0 },
-            hex(0x5f9e3f),
-        );
+        // a recommended choice: a brass pip at its right
+        let pip = Rect::from_center_size(Pos2::new(r.right() - 8.0 * px, r.center().y), Vec2::splat(4.0 * px));
+        p.rect_filled(pip.expand(px), 0.0, crypt::colour::OUTLINE);
+        p.rect_filled(pip, 0.0, crypt::colour::BRASS);
     }
-    let ink = if on { palette::GOLD_BRIGHT } else { fade(palette::INK) };
+    let ink = if on { crypt::colour::BONE_BRIGHT } else { fade(crypt::colour::BONE) };
     let mut x = r.left() + 1.0 + 6.0 * u;
     let cy = r.center().y;
     if !b.tiles.is_empty() {
@@ -558,12 +540,12 @@ fn draw_button(_ui: &egui::Ui, p: &egui::Painter, icons: &mut isorun_ui::tiles::
         x += ts + 10.0 * u;
     }
     if let Some(k) = &b.key {
-        let kst = TextStyle::new(&ctx, 0.85 * font, if on { palette::BRONZE_BRIGHT } else { fade(palette::BRONZE_BRIGHT) });
+        // the Crypt key cap: worn bone, brass on the cursor's button
+        let kst = TextStyle { family: isorun_ui::fonts::caps(), ..TextStyle::new(&ctx, (0.7 * font).round(), crypt::colour::WELL) };
         let g = rich::galley(&ctx, rich::plain(k, &kst, 0.0));
         let w = (g.size().x + 0.6 * 0.85 * font).max(1.5 * 0.85 * font) + 2.0;
         let kr = Rect::from_center_size(Pos2::new(x + w / 2.0, cy), Vec2::new(w, g.size().y + 2.0));
-        p.rect_filled(kr, 3.0 * u, fade(palette::IRON_DEEP));
-        p.rect_stroke(kr, 3.0 * u, egui::Stroke::new(1.0, fade(palette::BRONZE_DIM)), egui::StrokeKind::Inside);
+        crypt::keycap(p, kr, px, on);
         p.galley(kr.center() - g.size() / 2.0, g, kst.colour);
         x += w + 10.0 * u;
     }

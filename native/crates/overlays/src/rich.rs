@@ -31,6 +31,12 @@ impl TextStyle {
         self.family = isorun_ui::fonts::bold();
         self
     }
+    /// Fixed width (DejaVu Sans Mono): crawl's text that lines its columns up with spaces (the CRT
+    /// screens, the describe screens' tables), which the proportional pixel face would break.
+    pub fn fixed(mut self) -> Self {
+        self.family = isorun_ui::fonts::fixed();
+        self
+    }
     pub fn line(mut self, h: f32) -> Self {
         self.line_height = h;
         self

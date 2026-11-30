@@ -4,11 +4,13 @@
 use egui::{Color32, FontFamily, FontId, Pos2, Rect};
 use std::sync::Arc;
 
-pub const GOLD: Color32 = Color32::from_rgb(0xd8, 0xb4, 0x5f);
-pub const GOLD_BRIGHT: Color32 = Color32::from_rgb(0xf3, 0xd9, 0x8a);
-pub const INK: Color32 = Color32::from_rgb(0xe9, 0xe2, 0xd0);
-pub const INK_DIM: Color32 = Color32::from_rgb(0x9d, 0x94, 0x83);
-pub const ACCENT: Color32 = Color32::from_rgb(0xff, 0xd4, 0x5c);
+// The web build's names, in the Crypt look's colours (isorun_ui::crypt::colour): tarnished
+// brass for the gold, bone for the ink.
+pub const GOLD: Color32 = Color32::from_rgb(0xd1, 0xbd, 0x8f);
+pub const GOLD_BRIGHT: Color32 = Color32::from_rgb(0xe8, 0xdc, 0xc0);
+pub const INK: Color32 = Color32::from_rgb(0xd9, 0xcf, 0xb8);
+pub const INK_DIM: Color32 = Color32::from_rgb(0x8f, 0x88, 0x7a);
+pub const ACCENT: Color32 = Color32::from_rgb(0xd1, 0xbd, 0x8f);
 /// The terminal's colours the menus use: `--color-7`, `--color-8`, `--color-12`, `--color-14`, `--color-15`.
 pub const C7: Color32 = Color32::from_rgb(0xba, 0xbd, 0xb6);
 pub const C8: Color32 = Color32::from_rgb(0x55, 0x57, 0x53);
@@ -18,8 +20,17 @@ pub const C15: Color32 = Color32::from_rgb(0xee, 0xee, 0xec);
 /// The connection dot's colours.
 pub const CONN_UP: Color32 = Color32::from_rgb(0x6f, 0xbf, 0x73);
 pub const ERROR_MARK: Color32 = Color32::from_rgb(0xe0, 0x70, 0x5f);
-/// The dark panel the roster, the settings and the documents stand on.
-pub const PANEL: Color32 = Color32::from_rgba_premultiplied(5, 4, 9, 224);
+/// The dark panel the roster, the settings and the documents stand on: the Crypt well's dark.
+pub const PANEL: Color32 = Color32::from_rgba_premultiplied(16, 17, 18, 230);
+
+/// The cursor's row in a list: the Crypt look's selection (isorun_ui::crypt), the row pressed
+/// into the stone (a dark wash), a square brass ring and the pixel cursor at its left.
+pub fn selected_row(p: &egui::Painter, rect: Rect) {
+    let px = isorun_ui::crypt::art_px(p.ctx(), 0.5);
+    p.rect_filled(rect, 0.0, rgba(8, 9, 10, 0.55));
+    p.rect_filled(rect, 0.0, rgba(168, 148, 108, 0.10));
+    p.rect_stroke(rect.shrink(px), 0.0, egui::Stroke::new(2.0 * px, isorun_ui::crypt::colour::BRASS), egui::StrokeKind::Middle);
+}
 
 /// A colour with its alpha scaled.
 pub fn fade(c: Color32, a: f32) -> Color32 {
@@ -194,12 +205,10 @@ pub struct Faces {
 }
 
 impl Faces {
+    /// The text face. `bold_text` was DejaVu's browser weight on a low-density screen; the pixel
+    /// face draws whole pixels at any density, so it stays regular (isorun-ui `widgets::text_family`).
     pub fn text(&self) -> FontFamily {
-        if self.bold_text {
-            isorun_ui::fonts::bold()
-        } else {
-            FontFamily::Monospace
-        }
+        FontFamily::Monospace
     }
 
     pub fn regular(&self) -> FontFamily {

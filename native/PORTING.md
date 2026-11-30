@@ -62,11 +62,15 @@ starts at crawl's character choice (species, background: press `a` `a` or `b a c
 
 ### The look
 
-The look is the TypeScript client's, carried over: the layout, the sizes at 1600x1000 and at a
-phone's size, the fonts (DejaVu Sans Mono, Cinzel for small capitals, Grenze Gotisch for titles:
-`ui::fonts`), the colours (`ui::theme`, from the old `styles.css :root`), borders, shadows and
-gradients (egui paints gradients with a `Mesh` of vertex colours), and the behaviour (keys,
-mouse, pad, touch). Screenshots of the web build in headless Chromium (`native/web/test.mjs`,
+The layout, the sizes at 1600x1000 and at a phone's size, and the behaviour (keys, mouse, pad,
+touch) are the TypeScript client's, carried over. The surface is the Crypt look (`ui::crypt`):
+pixel art drawn at whole screen pixels (brick, an iron nine-slice frame, a nameplate with skulls,
+grained stone buttons, textured bars, bone key caps), no gradients, radii or soft shadows; a dark
+palette of bone text, tarnished brass for the selection and oxblood for the one action that
+matters (`ui::crypt::colour`; `ui::theme` and the crates' palettes keep the old names in its
+colours). The fonts are pixel faces (`ui::fonts`): Pixelify Sans for text (Tiny5 with the "Pixel
+font" setting), Silkscreen for titles, labels and key caps, DejaVu Sans Mono for crawl's columned
+screens. A surface still on a CSS gradient is the old look not yet moved to `ui::crypt`. Screenshots of the web build in headless Chromium (`native/web/test.mjs`,
 `native/tools/shot.mjs`) and of the desktop under Xvfb compare with `compare` from ImageMagick
 or PIL. To read the old `.ts` and `.css` a rule came from: `git show <commit>^:apps/isorun/src/<file>`.
 

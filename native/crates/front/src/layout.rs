@@ -539,9 +539,8 @@ impl FrontEnd {
         let words_h: f32 = words.iter().map(|g| g.size().y + 0.6 * m.rem).sum();
         let h = title.size().y + 1.2 * m.rem + words_h + rows_h + 2.0 * pad.y + 2.0 * m.rem;
         let card = Rect::from_center_size(frame.center(), vec2(content_w + 2.0 * pad.x, h.min(frame.height())));
-        ui.painter().rect_filled(card.expand(8.0).translate(vec2(0.0, 1.5 * m.rem)), 0.0, rgba(0, 0, 0, 0.3));
-        gradient(ui.painter(), card, false, &[(0.0, rgba(11, 9, 17, 0.97)), (1.0, rgba(6, 5, 11, 0.97))]);
-        ui.painter().rect_stroke(card, 0.0, egui::Stroke::new(1.0, rgba(216, 180, 95, 0.3)), egui::StrokeKind::Inside);
+        // the Crypt window (isorun_ui::crypt): brick in the iron frame, around the card
+        isorun_ui::crypt::window_around(ui.painter(), card, isorun_ui::crypt::art_px(&ctx, 1.0));
         let x = card.left() + pad.x;
         let mut y = card.top() + pad.y;
         ui.painter().galley(pos2(x, y), title.clone(), GOLD_BRIGHT);
@@ -682,7 +681,7 @@ impl FrontEnd {
         let alpha = if r.off { 0.45 } else { 1.0 };
         let p = ui.painter().clone();
         if focused {
-            gradient(&p, rect, true, &[(0.0, rgba(216, 180, 95, 0.2)), (0.55, rgba(216, 180, 95, 0.05)), (1.0, rgba(216, 180, 95, 0.0))]);
+            selected_row(&p, rect);
         }
         let colour = fade(
             if focused {
@@ -748,8 +747,7 @@ impl FrontEnd {
         }
         let p = ui.painter();
         if focused {
-            gradient(p, rect, true, &[(0.0, rgba(216, 180, 95, 0.2)), (0.55, rgba(216, 180, 95, 0.05)), (1.0, rgba(216, 180, 95, 0.0))]);
-            p.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, GOLD), egui::StrokeKind::Inside);
+            selected_row(p, rect);
         }
         let colour = if focused {
             GOLD_BRIGHT
@@ -768,7 +766,7 @@ impl FrontEnd {
         let focused = self.current() == Some(r.id.as_str());
         let p = ui.painter().clone();
         if focused {
-            gradient(&p, rect, true, &[(0.0, rgba(216, 180, 95, 0.2)), (0.55, rgba(216, 180, 95, 0.05)), (1.0, rgba(216, 180, 95, 0.0))]);
+            selected_row(&p, rect);
             self.cursor_rect = Some(rect);
         }
         let colour = if focused { GOLD_BRIGHT } else { C7 };
@@ -965,7 +963,7 @@ impl FrontEnd {
             let colour = if focused || resp.hovered() { GOLD_BRIGHT } else { INK_DIM };
             let p = ui.painter();
             if focused {
-                gradient(p, rect, true, &[(0.0, rgba(216, 180, 95, 0.2)), (0.55, rgba(216, 180, 95, 0.05)), (1.0, rgba(216, 180, 95, 0.0))]);
+                selected_row(p, rect);
             }
             let g = galley(&ctx, &u.label, &m.text(m.note(), colour), f32::INFINITY);
             let ty = rect.center().y - g.size().y / 2.0;
