@@ -188,6 +188,11 @@ pub fn ensure_device_account() {
     set_chosen_account(Some(&player));
 }
 
+/// The account on this device that Play offline plays as: the one used last, else the device's own player.
+pub fn offline_account() -> Account {
+    list_accounts().into_iter().find(|a| a.server_id == "offline").unwrap_or_else(|| Account { server_id: "offline".into(), username: DEFAULT_PROFILE.into() })
+}
+
 pub fn remove_account(a: &Account) {
     let all: Vec<Account> = stored_accounts().into_iter().filter(|x| !same_account(Some(x), Some(a))).collect();
     save(ACCOUNTS_KEY, &all);

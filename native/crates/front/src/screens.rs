@@ -129,6 +129,9 @@ impl FrontEnd {
                     }));
                 }
             }
+            if !server.offline {
+                rows.extend(self.play_offline_row());
+            }
             // nobody else plays on this device
             if !server.offline {
                 let n = lobby.as_ref().map(|l| l.entries.len()).unwrap_or(0);
@@ -196,6 +199,7 @@ impl FrontEnd {
                 )
                 .main(),
             );
+            rows.extend(self.play_offline_row());
             rows.push(Row::new("watch", "Watch", "{", "Pick a server and watch a live game. No login needed.", Act::ServersWatch).sub("No account needed"));
         }
         let mut utilities: Vec<Row> = account_row.into_iter().collect();
@@ -296,6 +300,23 @@ impl FrontEnd {
             s.notices.push(Notice { text: words, error: false, hint: false, ask: false });
         }
         s
+    }
+
+    /// Play offline: the game on this device beside the server's, with the character waiting in
+    /// it, so playing offline needs no switch of accounts. None where there is no engine.
+    fn play_offline_row(&self) -> Option<Row> {
+        let build = isorun_client::engine::build()?;
+        let account = servers::offline_account();
+        let label = build.label();
+        let save = self.offline_save.lock().ok().and_then(|s| s.clone());
+        let character = save.as_deref().map(|s| s.strip_prefix(&format!("{}, ", account.username)).unwrap_or(s).to_string());
+        let (sub, hint) = match character {
+            Some(c) => (format!("Continue {label} · {c}"), "Down the stairs to your game on this device. No connection needed.".to_string()),
+            None => (format!("{label} on this device"), format!("A new character in {label}, on this device. No connection needed.")),
+        };
+        let mut r = Row::new("play-offline", "Play offline", ">", hint, Act::PlayOffline(account, build.game_id())).sub(sub);
+        r.fine = words::engine_build(&build.crawl_version);
+        Some(r)
     }
 
     /// Who waits in a game, when the server is the one saying so: the lobby's own word, the

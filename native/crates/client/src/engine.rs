@@ -707,6 +707,13 @@ pub fn build() -> Option<Build> {
     host::build()
 }
 
+/// The character waiting in a profile's save on this device, in the lobby's words ("Kai, a level 3
+/// Minotaur Berserker of Trog"); none when there is no save, or no engine.
+pub fn save_info(profile: &str, reply: impl FnOnce(Option<String>) + Send + 'static) {
+    let Some(b) = host::build() else { return reply(None) };
+    host::save_info(&b, profile, Box::new(reply));
+}
+
 /// The desktop and Android: crawl as a child process.
 #[cfg(not(target_arch = "wasm32"))]
 mod native {

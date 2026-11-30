@@ -198,6 +198,8 @@ pub enum Act {
     Testbed,
     ShareLog,
     Play(Account, String),
+    /// A game on this device as an offline account, whichever account the front stands on.
+    PlayOffline(Account, String),
     Watch,
     ServersWatch,
     ServersAdd,
@@ -509,6 +511,8 @@ pub struct FrontEnd {
     watching: Option<String>,
     pub(crate) boot_text: String,
     pub(crate) last_frame: f64,
+    /// The character waiting in Play offline's save, as the engine last said.
+    pub(crate) offline_save: Arc<Mutex<Option<String>>>,
 }
 
 impl FrontEnd {
@@ -577,6 +581,7 @@ impl FrontEnd {
             watching: None,
             boot_text: String::new(),
             last_frame: isorun_client::platform::seconds(),
+            offline_save: Arc::new(Mutex::new(None)),
         };
         f.show_home();
         f
@@ -637,6 +642,10 @@ impl FrontEnd {
     fn warm(&mut self) {
         let Some((account, server)) = self.chosen() else { return };
         if self.has_session_on(&server, Some(&account.username)) {
+            return;
+        }
+        // a game on its way as another account (Play offline) keeps its connection
+        if matches!(self.intent, Some(Intent::Play(_))) {
             return;
         }
         // a connection waiting to be tried again is the retry's to open
@@ -1468,11 +1477,26 @@ impl FrontEnd {
         }
         self.rewarm();
         self.warm();
+        self.ask_offline_save();
         let had = self.view == View::Home;
         self.set_view(View::Home);
         if !had {
             self.want = self.marks.get(&View::Home).cloned();
         }
+    }
+
+    /// Ask the engine what waits in Play offline's save; the home screen shows it once it lands.
+    fn ask_offline_save(&self) {
+        if !servers::offline_offered() {
+            return;
+        }
+        let (kept, wake) = (self.offline_save.clone(), self.wake.clone());
+        isorun_client::engine::save_info(&servers::offline_account().username, move |save| {
+            if let Ok(mut k) = kept.lock() {
+                *k = save;
+            }
+            wake();
+        });
     }
 
     /// Open the screen an address names (menu.ts `open`, the web build's paths: `settings`,
@@ -1727,6 +1751,10 @@ impl FrontEnd {
                 self.out = Some(FrontAction::ShareLog);
             }
             Act::Play(a, g) => self.connect_to(&a, Some(Intent::Play(g)), true),
+            Act::PlayOffline(a, g) => {
+                servers::add_account(&a);
+                self.connect_to(&a, Some(Intent::Play(g)), true);
+            }
             Act::Watch => self.show_watch(),
             Act::ServersWatch => self.show_servers(true, None),
             Act::ServersAdd => self.show_servers(false, None),
