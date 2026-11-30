@@ -15,7 +15,7 @@ use crate::pack_tabs::is_pack;
 use crate::paint::BoxCache;
 use crate::quick_slots::{abilities_from_menu, quick_slots, slot_choices, spells_from_menu, QuickSlot, SlotRef, SlotSources, TileLayer};
 use crate::screens::{Screen, ScreenData, ScreenEvent, ScreenId, ScreenOp};
-use crate::{chat::Chat, damage_numbers::DamageNumbers, style};
+use crate::{chat::Chat, damage_numbers::DamageNumbers, more_cue::MoreCue, style};
 use crate::{Action, Device, HudCommand, Mode};
 use egui::{Pos2, Rect};
 use isorun_client::servers::Settings;
@@ -141,6 +141,7 @@ pub struct Hud {
     pub dock: Dock,
     pub classic: Classic,
     pub damage: DamageNumbers,
+    more_cue: MoreCue,
     pub chat: Chat,
     boxes: BoxCache,
     screen: Option<Screen>,
@@ -260,6 +261,7 @@ impl Hud {
             dock: Dock::new(),
             classic: Classic::new(),
             damage: DamageNumbers::default(),
+            more_cue: MoreCue::default(),
             chat: Chat::new(),
             boxes: BoxCache::default(),
             screen: None,
@@ -417,6 +419,11 @@ impl Hud {
         }
         let numbers = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("hud-damage")));
         self.damage.paint(&numbers, cx.now, u, cx.screen_of);
+        let waiting = st.messages.more && !cx.client_overlay;
+        let (px, py) = cx.scene.player;
+        let head = (cx.screen_of)(px, py);
+        let cell = head.zip((cx.screen_of)(px + 1, py)).map_or(0.0, |(a, b)| a.distance(b));
+        self.more_cue.paint(&numbers, cx.now, waiting, head, cell);
 
         // the dock
         if layout.dock {
