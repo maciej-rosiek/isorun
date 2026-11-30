@@ -15,7 +15,8 @@
 //! `settings`, and the client's `gamedata/<version>/`, as `engine/native.sh` stages it):
 //! `ISORUN_ENGINE_DIR`, `engine/` beside the executable, on Android `engine/` in the app's files
 //! (unpacked from the APK's assets, the binary in the native library folder), or in a checkout
-//! the native build in `engine/.work/stable`.
+//! the native build in `engine/.work/stable`. The desktop (Linux, Windows) also downloads stable
+//! and trunk into its data folder when the player asks (`native/store.rs`).
 
 use crate::platform::net::{ConnEvent, Transport};
 use serde_json::{json, Value};

@@ -7,6 +7,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use store::{Pointer, Store};
+
+mod store;
 
 /// One engine build on this device.
 #[derive(Clone, Debug)]
@@ -16,6 +19,9 @@ pub struct Install {
     pub crawl: PathBuf,
     /// The client's files for this build (`gamedata/<version>` of a server).
     pub gamedata: PathBuf,
+    /// The build's name: a published one's (`engine.json` `build`, its commit and recipe), or
+    /// the commit of one built here or shipped in a package.
+    pub id: String,
     pub build: Build,
 }
 
@@ -28,6 +34,7 @@ fn read_install(dir: &Path) -> Option<Install> {
         dir: dir.to_path_buf(),
         crawl,
         gamedata,
+        id: info.get("build").and_then(Value::as_str).unwrap_or(&version).to_string(),
         build: Build {
             channel: info.get("channel").and_then(Value::as_str).unwrap_or("stable").to_string(),
             crawl_version: info.get("version").and_then(Value::as_str).unwrap_or(&version).to_string(),
@@ -79,12 +86,14 @@ fn checkout_install() -> Option<Install> {
         dir: source.clone(),
         crawl,
         gamedata: source.join("webserver/game_data/static"),
+        id: commit.clone(),
         build: Build { channel: "stable".into(), version: commit, crawl_version },
     })
 }
 
-/// The engine on this device, if there is one.
-pub fn install() -> Option<&'static Install> {
+/// The engine the app came with, if there is one: what a package ships beside it, Android's,
+/// or a checkout's own build.
+pub fn bundled() -> Option<&'static Install> {
     static INSTALL: OnceLock<Option<Install>> = OnceLock::new();
     INSTALL
         .get_or_init(|| {
@@ -101,21 +110,185 @@ pub fn install() -> Option<&'static Install> {
         .as_ref()
 }
 
+/// How often the releases are asked what is published, and again after a look that failed.
+const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
+const CHECK_RETRY: Duration = Duration::from_secs(60);
+
+/// A channel beyond the engine the app came with: its download, what is published of it, and the
+/// work under way.
+#[derive(Default)]
+struct Channel {
+    downloaded: Option<Install>,
+    published: Option<Pointer>,
+    progress: Option<u8>,
+    download_error: Option<String>,
+    check_error: Option<String>,
+}
+
+/// The channels, in [`CHANNELS`] order, and the downloads' store: none where this machine
+/// downloads no engine (Android, macOS).
+struct Host {
+    store: Option<Store>,
+    channels: Vec<Channel>,
+    checking: bool,
+    next_check: Option<Instant>,
+}
+
+impl Host {
+    /// The install a channel plays: the newer of the app's own and the downloaded one.
+    fn playing(&self, i: usize) -> Option<Install> {
+        let own = bundled().filter(|b| b.build.channel == CHANNELS[i]).cloned();
+        store::newest(own, self.channels[i].downloaded.clone())
+    }
+}
+
+fn host() -> std::sync::MutexGuard<'static, Host> {
+    static HOST: OnceLock<Mutex<Host>> = OnceLock::new();
+    HOST.get_or_init(|| {
+        let store = Store::of_app();
+        let channels = CHANNELS.iter().map(|c| Channel { downloaded: store.as_ref().and_then(|s| s.current(c)), ..Default::default() }).collect();
+        Mutex::new(Host { store, channels, checking: false, next_check: None })
+    })
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
+}
+
+/// The installs games run from now: a channel's old build stays on the disk while one plays it.
+static RUNNING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn running(dir: &Path) -> bool {
+    RUNNING.lock().map(|r| r.iter().any(|d| d == dir)).unwrap_or(true)
+}
+
+/// The install of a build: a channel's current one, or the one a running game came from.
+fn install_of(matches: impl Fn(&Build) -> bool) -> Option<Install> {
+    let h = host();
+    let mut installs: Vec<Install> = (0..CHANNELS.len()).filter_map(|i| h.playing(i)).collect();
+    installs.extend(h.channels.iter().filter_map(|c| c.downloaded.clone()));
+    drop(h);
+    installs.into_iter().find(|i| matches(&i.build))
+}
+
 pub(super) fn builds() -> Vec<Build> {
-    install().map(|i| vec![i.build.clone()]).unwrap_or_default()
+    let h = host();
+    (0..CHANNELS.len()).filter_map(|i| h.playing(i)).map(|i| i.build).collect()
 }
 
 pub(super) fn channels() -> Vec<ChannelState> {
-    builds().into_iter().map(|b| ChannelState { channel: b.channel.clone(), installed: Some(b), kept: true, ..Default::default() }).collect()
+    let h = host();
+    let downloadable = h.store.is_some();
+    CHANNELS
+        .iter()
+        .enumerate()
+        .filter_map(|(i, name)| {
+            let installed = h.playing(i);
+            if installed.is_none() && !downloadable {
+                return None;
+            }
+            let c = &h.channels[i];
+            let update = c.published.as_ref().filter(|p| downloadable && installed.as_ref().is_none_or(|i| p.updates(i)));
+            // a failed look matters only to a channel with nothing to play: an installed one plays on
+            let error = c.download_error.clone().or_else(|| c.check_error.clone().filter(|_| installed.is_none()));
+            Some(ChannelState {
+                channel: name.to_string(),
+                kept: installed.is_some(),
+                installed: installed.map(|i| i.build),
+                update: update.map(Pointer::to_build),
+                size: update.map_or(0, |p| p.size),
+                progress: c.progress,
+                error,
+                downloadable,
+            })
+        })
+        .collect()
 }
 
-pub(super) fn download(_channel: &str, _wake: Wake) {}
+pub(super) fn download(channel: &str, wake: Wake) {
+    let Some(i) = CHANNELS.iter().position(|c| *c == channel) else { return };
+    let (store, pointer) = {
+        let mut h = host();
+        let Some(store) = h.store.clone() else { return };
+        let c = &mut h.channels[i];
+        let Some(pointer) = c.published.clone().filter(|_| c.progress.is_none()) else { return };
+        c.progress = Some(0);
+        c.download_error = None;
+        (store, pointer)
+    };
+    wake();
+    log::info!("downloading the {channel} engine {} ({}, {} bytes)", pointer.build, pointer.version, pointer.size);
+    let work = wake.clone();
+    let spawned = std::thread::Builder::new().name("engine download".into()).spawn(move || {
+        let result = store.install(&pointer, &mut |percent| {
+            host().channels[i].progress = Some(percent);
+            work();
+        });
+        {
+            let mut h = host();
+            let c = &mut h.channels[i];
+            c.progress = None;
+            match result {
+                Ok(install) => {
+                    log::info!("the {} engine {} is installed in {}", CHANNELS[i], install.id, install.dir.display());
+                    c.downloaded = Some(install);
+                }
+                Err(e) => {
+                    log::warn!("the {} engine did not download: {e}", CHANNELS[i]);
+                    c.download_error = Some(e);
+                }
+            }
+        }
+        store.sweep(CHANNELS[i], &running);
+        work();
+    });
+    if let Err(e) = spawned {
+        let mut h = host();
+        h.channels[i].progress = None;
+        h.channels[i].download_error = Some(format!("no thread to download on ({e})"));
+        drop(h);
+        wake();
+    }
+}
 
-pub(super) fn check_updates(_wake: Wake) {}
+pub(super) fn check_updates(wake: Wake) {
+    let store = {
+        let mut h = host();
+        let Some(store) = h.store.clone() else { return };
+        if h.checking || h.next_check.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        h.checking = true;
+        store
+    };
+    let spawned = std::thread::Builder::new().name("engine updates".into()).spawn(move || {
+        let mut ok = true;
+        for (i, channel) in CHANNELS.iter().enumerate() {
+            let found = store.fetch_pointer(channel);
+            let mut h = host();
+            match found {
+                Ok(p) => {
+                    h.channels[i].published = p;
+                    h.channels[i].check_error = None;
+                }
+                Err(e) => {
+                    ok = false;
+                    h.channels[i].check_error = Some(e);
+                }
+            }
+        }
+        let mut h = host();
+        h.checking = false;
+        h.next_check = Some(Instant::now() + if ok { CHECK_EVERY } else { CHECK_RETRY });
+        drop(h);
+        wake();
+    });
+    if spawned.is_err() {
+        host().checking = false;
+    }
+}
 
 pub(super) fn gamedata_file(version: &str, file: &str) -> Result<Vec<u8>, String> {
-    let i = install().ok_or("no offline engine")?;
-    if version != i.build.version || file.contains("..") {
+    let i = install_of(|b| b.version == version).ok_or_else(|| format!("no gamedata {version}"))?;
+    if file.contains("..") {
         return Err(format!("no gamedata {version}/{file}"));
     }
     std::fs::read(i.gamedata.join(file)).map_err(|e| format!("{file}: {e}"))
@@ -273,6 +446,8 @@ struct Child_ {
     output: Receiver<Output>,
     /// The pipe kept open as crawl's stdin, which it never reads from.
     _stdin: Option<std::process::ChildStdin>,
+    /// The install it runs from, kept on the disk till it is gone ([`RUNNING`]).
+    engine: PathBuf,
 }
 
 impl Drop for Child_ {
@@ -280,6 +455,11 @@ impl Drop for Child_ {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.run_dir);
+        if let Ok(mut r) = RUNNING.lock() {
+            if let Some(at) = r.iter().position(|d| *d == self.engine) {
+                r.remove(at);
+            }
+        }
     }
 }
 
@@ -446,7 +626,7 @@ fn signal_name(sig: i32) -> &'static str {
 
 /// Start crawl for `user`: the process and the folder its save is kept in.
 pub(super) fn launch(b: &Build, user: &str, extra: Vec<String>, rc: &str, wake: Wake) -> Result<(Box<dyn Process>, String), String> {
-    let i = install().ok_or("no offline engine")?;
+    let i = install_of(|build| build == b).ok_or("no offline engine")?;
     let base = crate::platform::storage::data_dir().unwrap_or_else(std::env::temp_dir);
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -583,6 +763,9 @@ pub(super) fn launch(b: &Build, user: &str, extra: Vec<String>, rc: &str, wake: 
             }
         })
         .map_err(|e| e.to_string())?;
-    let process = Child_ { child, input, run_dir, morgue, started, status: None, output: rx, _stdin: stdin };
+    if let Ok(mut r) = RUNNING.lock() {
+        r.push(i.dir.clone());
+    }
+    let process = Child_ { child, input, run_dir, morgue, started, status: None, output: rx, _stdin: stdin, engine: i.dir };
     Ok((Box::new(process), save_dir.display().to_string()))
 }

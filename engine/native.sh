@@ -18,7 +18,7 @@
 #
 # The result is staged as an engine folder the app reads (engine.rs
 # read_install), by default engine/dist/native/<target>/engine:
-#   engine.json            {"version", "commit", "gamedata"}
+#   engine.json            {"version", "commit", "gamedata", "target", "channel"}
 #   crawl (crawl.exe)      the binary
 #   dat/ docs/ settings/   what crawl reads at run time
 #   gamedata/<commit>/     the client's files (webserver/game_data/static)
@@ -171,6 +171,7 @@ cp -R webserver/game_data/static "$out/gamedata/$commit"
 # the sources of the generated data are not read at run time
 rm -rf "$out/dat/tiles"
 find "$out/dat" \( -name '*.txt.in' -o -name '*.pl' -o -name '*.py' \) -delete
-printf '{"version":"%s","commit":"%s","gamedata":"%s","target":"%s"}\n' \
-    "$version" "$commit" "$commit" "$target" > "$out/engine.json"
+case $channel in stable|trunk) named=$channel ;; *) named=stable ;; esac
+printf '{"version":"%s","commit":"%s","gamedata":"%s","target":"%s","channel":"%s"}\n' \
+    "$version" "$commit" "$commit" "$target" "$named" > "$out/engine.json"
 echo "engine $channel $version ($target) -> $out"

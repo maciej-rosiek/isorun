@@ -10,6 +10,7 @@ Notable changes to Isorun, newest first.
 - In a fight against several monsters of one name, the right one swings and the right one falls: the blows of a pack go round those beside you, yours go to the one you attacked, and a monster that left the map just before its death message still falls where it stood.
 - A flaming or freezing weapon no longer swings twice on one blow, and "You block the orc's attack" no longer shows as your hit on the orc; a message crawl folds into "x3" plays three times.
 - The web page plays stable or trunk offline: Offline versions downloads each to your device when you ask, and a downloaded version stays as it is, your saves with it, until you take its update.
+- The Linux and Windows apps play trunk offline too: Offline versions downloads it when you ask, offers an update when a newer trunk (or stable) is out, and your saved game carries over to it.
 - A white exclamation mark over your character while the messages wait on --more--, so an explore that stopped shows why at a glance.
 - The web page works with no connection: once you download a version of the game to your device, it opens and plays offline with no internet. Its row says "ready offline" once it is saved, and how far it is until then.
 - Play offline on the home screen, beside the server's games and Watch: a game on this device with no account switch, and the character waiting in it ("Continue DCSS 0.34 · a level 3 Minotaur Berserker").

@@ -1,0 +1,149 @@
+name: Publish the desktop's offline engines
+
+# The engines the desktop apps download (client/src/engine/native/store.rs): crawl's stable and
+# trunk built natively (engine/native.sh) for linux-x86_64 and windows-x64, each packed as one
+# .tar.gz with its pointer beside it (engine/pack-native.mjs), on the rolling prereleases
+# engine-stable and engine-trunk:
+#   crawl-<channel>-<target>-<build>.tar.gz   the engine folder
+#   engine-<target>.json                      what the app reads: the build, its archive, size, sha256
+# A build is crawl's commit and the recipe (pack-native.mjs --recipe); one already live is not
+# built again (force: true does). The prereleases are never the repository's latest release: the
+# app's packages are linked from releases/latest/download/. Nightly for trunk's new commits.
+
+on:
+  push:
+    branches: [main]
+    paths: ['engine/native.sh', 'engine/patches/**', 'engine/wasm/**', 'engine/recipe.mjs', 'engine/build.sh', 'engine/pack-native.mjs', '.github/workflows/isorun-engine-native.yml']
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build and publish even the builds already live
+        type: boolean
+        default: false
+
+concurrency:
+  group: isorun-engine-native
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  JOBS: 4
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The prereleases
+        run: |
+          for channel in stable trunk; do
+            tag=engine-$channel
+            if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+                --title "Offline engine: DCSS $channel" \
+                --notes "crawl's $channel built for the desktop apps' offline games, which download it from here. Rebuilt as crawl moves; not a release of the app."
+            fi
+          done
+
+  build:
+    needs: releases
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, trunk]
+        target: [linux-x86_64, windows-x64]
+    # the oldest glibc a runner has for Linux, as the app's packages (isorun-desktop.yml)
+    runs-on: ${{ matrix.target == 'linux-x86_64' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    env:
+      CHANNEL: ${{ matrix.channel }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Which build
+        id: build
+        run: |
+          case $CHANNEL in
+            trunk) commit=$(git ls-remote https://github.com/crawl/crawl.git refs/heads/master | cut -f1) ;;
+            # the newest stone_soup-* branch, as native.sh resolves it
+            stable) commit=$(git ls-remote https://github.com/crawl/crawl.git 'refs/heads/stone_soup-*' | awk '{print $2" "$1}' | sort -V | tail -1 | cut -d' ' -f2) ;;
+          esac
+          [ -n "$commit" ] || { echo "::error::no $CHANNEL commit upstream"; exit 1; }
+          build=$(echo "$commit" | cut -c1-12)-$(node engine/pack-native.mjs --recipe)
+          live=$(curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/engine-$CHANNEL/engine-$TARGET.json" | jq -r .build || true)
+          echo "$CHANNEL $TARGET: upstream $build, live ${live:-none}"
+          if [ "$live" = "$build" ] && [ "${{ inputs.force }}" != true ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tools
+        if: steps.build.outputs.skip != 'true'
+        run: |
+          sudo apt-get update -q
+          if [ "$TARGET" = windows-x64 ]; then
+            sudo apt-get install -yq g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libpng-dev zlib1g-dev pkg-config python3-yaml
+          else
+            sudo apt-get install -yq libpng-dev zlib1g-dev libsqlite3-dev libncursesw5-dev libasound2-dev libudev-dev pkg-config python3-yaml
+          fi
+      - name: Engine
+        if: steps.build.outputs.skip != 'true'
+        run: |
+          if [ "$TARGET" = windows-x64 ]; then
+            engine/native.sh "$CHANNEL" --target windows --out "$RUNNER_TEMP/engine"
+          else
+            engine/native.sh "$CHANNEL" --out "$RUNNER_TEMP/engine"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.build.outputs.skip != 'true' && matrix.target == 'linux-x86_64'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.build.outputs.skip != 'true' && matrix.target == 'linux-x86_64'
+        with:
+          workspaces: native
+          key: engine-smoke
+      # a game played on it before it goes out (trunk moves under the patches)
+      - name: Smoke test of the engine
+        if: steps.build.outputs.skip != 'true' && matrix.target == 'linux-x86_64'
+        run: |
+          cd native
+          ISORUN_DATA_DIR=$RUNNER_TEMP/smoke ISORUN_ENGINE_DIR=$RUNNER_TEMP/engine \
+            cargo run -q -p isorun-client --example offline_smoke
+      - name: Pack
+        if: steps.build.outputs.skip != 'true'
+        run: node engine/pack-native.mjs "$RUNNER_TEMP/engine" "$CHANNEL" "$TARGET" "$RUNNER_TEMP/packed"
+      - name: Publish
+        if: steps.build.outputs.skip != 'true'
+        run: |
+          tag=engine-$CHANNEL
+          pointer=$RUNNER_TEMP/packed/engine-$TARGET.json
+          archive=$(jq -r .archive "$pointer")
+          # the archive before the pointer that names it, and the older archives after
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP/packed/$archive" --clobber
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$pointer" --clobber
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+            | { grep "^crawl-$CHANNEL-$TARGET-" | grep -vxF "$archive" || true; } \
+            | while read -r old; do gh release delete-asset "$tag" "$old" -R "$GITHUB_REPOSITORY" -y; done
+          cat "$pointer"
+
+  check:
+    needs: [releases, build]
+    if: always() && needs.releases.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: The prereleases are not the latest release
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "latest release: $latest"
+          case $latest in engine-*) echo "::error::$latest became the latest release"; exit 1 ;; esac
+          for channel in stable trunk; do
+            gh release view "engine-$channel" -R "$GITHUB_REPOSITORY" --json tagName,isPrerelease,assets \
+              --jq '"\(.tagName): prerelease \(.isPrerelease), \([.assets[].name] | join(", "))"'
+            [ "$(gh release view "engine-$channel" -R "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true ] \
+              || { echo "::error::engine-$channel is not a prerelease"; exit 1; }
+          done

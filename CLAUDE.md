@@ -108,7 +108,15 @@ v<version> --title ... --notes ...`). On `release: published`:
   `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` secrets (`native/android/README.md`):
   the key and id of the Capacitor app it replaced, so it installs over it.
 
-A manual run of either with "upload" adds its packages to the release `v<version>`. The front
+A manual run of either with "upload" adds its packages to the release `v<version>`.
+
+The desktop's downloadable offline engines are apart from the app's releases:
+`.github/workflows/isorun-engine-native.yml` (nightly, on a push touching the engine's patches or
+scripts, or by hand with "force") builds stable and trunk for `linux-x86_64` and `windows-x64`
+when crawl's commit or the recipe moved, and replaces their assets on the rolling prereleases
+`engine-stable` and `engine-trunk` (`engine/pack-native.mjs`: an archive and its pointer
+`engine-<target>.json`). They are created `--prerelease --latest=false` and must never become the
+latest release, which the app's download links point at (its `check` job fails if one does). The front
 end's Get the app (on the web build) and `STEAM.md` link these names under
 `releases/latest/download/`. The app updates nowhere by itself: AppImageUpdate or Gear Lever for
 the AppImage, a newer APK (or Obtainium) on Android.
