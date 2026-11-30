@@ -65,6 +65,16 @@ pub fn scene_targets(blend: Blend, keep_normal: bool) -> Vec<Option<wgpu::ColorT
     ]
 }
 
+/// The scene targets on a device whose targets all blend alike (WebGL2): one premultiplied blend
+/// for every target, the shader writes each so that it blends as its own would
+/// (`layers::premultiplied_source`).
+pub fn premultiplied_targets() -> Vec<Option<wgpu::ColorTargetState>> {
+    SCENE_TARGETS
+        .iter()
+        .map(|f| Some(wgpu::ColorTargetState { format: *f, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL }))
+        .collect()
+}
+
 pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -78,6 +88,9 @@ pub struct Gpu {
     pub repeat_sampler: wgpu::Sampler,
     pub world: wgpu::ShaderModule,
     pub max_texture: u32,
+    /// The world's shader for its blended materials where the targets cannot blend each their own
+    /// way (WebGL2), its entries writing premultiplied outputs.
+    pub premultiplied_world: Option<wgpu::ShaderModule>,
     /// Whether each of a pass's targets can blend its own way. WebGL2 (and OpenGL ES) cannot:
     /// there the layers blend every target alike, premultiplied, and their shaders shape what
     /// they write to each target so it comes out as it would (layers.rs `premultiplied_source`).
@@ -177,6 +190,12 @@ impl Gpu {
         let max_texture = device.limits().max_texture_dimension_2d;
         let gl = device.adapter_info().backend == wgpu::Backend::Gl;
         let independent_blend = !gl;
+        let premultiplied_world = (!independent_blend).then(|| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("world premultiplied"),
+                source: wgpu::ShaderSource::Wgsl(with_common(&crate::layers::premultiplied_source(include_str!("shaders/world.wgsl"))).into()),
+            })
+        });
         Gpu {
             device,
             queue,
@@ -190,6 +209,7 @@ impl Gpu {
             repeat_sampler,
             world,
             max_texture,
+            premultiplied_world,
             independent_blend,
             gl,
         }
@@ -214,23 +234,26 @@ impl Gpu {
         };
         let blended = matches!(material, Material::Mark | Material::Shadow);
         let shadow = material == Material::Shadow;
-        let constants = [("SIGHT_LIGHT", 1.0)];
-        let constants = if sight_light { &constants[..] } else { &constants[..0] };
-        let targets = if blended { scene_targets(Blend::Alpha, true) } else { scene_targets(Blend::Opaque, false) };
+        let premultiplied_module = self.premultiplied_world.as_ref().filter(|_| blended);
+        let module = premultiplied_module.unwrap_or(&self.world);
+        let blending = [("BLEND_MODE", 1.0), ("KEEP_NORMAL", 1.0)];
+        let lighting = [("SIGHT_LIGHT", 1.0)];
+        let constants: Vec<(&str, f64)> =
+            blending.iter().filter(|_| premultiplied_module.is_some()).chain(lighting.iter().filter(|_| sight_light)).copied().collect();
+        let targets = match (blended, premultiplied_module) {
+            (true, Some(_)) => premultiplied_targets(),
+            (true, None) => scene_targets(Blend::Alpha, true),
+            (false, _) => scene_targets(Blend::Opaque, false),
+        };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(fs),
             layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &self.world,
-                entry_point: Some(vs),
-                buffers: &[Some(Vertex::layout())],
-                compilation_options: Default::default(),
-            },
+            vertex: wgpu::VertexState { module, entry_point: Some(vs), buffers: &[Some(Vertex::layout())], compilation_options: Default::default() },
             fragment: Some(wgpu::FragmentState {
-                module: &self.world,
+                module,
                 entry_point: Some(fs),
                 targets: &targets,
-                compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
+                compilation_options: wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() },
             }),
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {

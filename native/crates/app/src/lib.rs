@@ -164,9 +164,22 @@ pub fn start() {
         isorun_client::engine::init().await;
         // the Frame rate setting, as the page keeps it when it loads (the app's FramePace)
         let cap = isorun_front::settings::frame_rate(&isorun_front::settings::get());
-        let options = eframe::WebOptions { wgpu_options: isorun_ui::wgpu_options(), max_fps: (cap > 0).then_some(cap), ..Default::default() };
+        let wgpu_options = if prefers_webgl() { isorun_ui::webgl_options() } else { isorun_ui::wgpu_options() };
+        let options = eframe::WebOptions { wgpu_options, max_fps: (cap > 0).then_some(cap), ..Default::default() };
         let _ = eframe::WebRunner::new().start(canvas, options, Box::new(|cc| Ok(Box::new(app::IsorunApp::new(cc))))).await;
     });
+}
+
+/// WebGL2 on desktop Linux (`isorun_ui::webgl_options`) and wherever `?webgl` asks for it;
+/// `?webgpu` keeps WebGPU on Linux too.
+#[cfg(target_arch = "wasm32")]
+fn prefers_webgl() -> bool {
+    let args = launch_args();
+    if args.iter().any(|a| a == "--webgpu") {
+        return false;
+    }
+    let agent = web_sys::window().and_then(|w| w.navigator().user_agent().ok()).unwrap_or_default();
+    args.iter().any(|a| a == "--webgl") || (agent.contains("Linux") && !agent.contains("Android"))
 }
 
 /// A panic's message on the console, not wasm's bare "unreachable".

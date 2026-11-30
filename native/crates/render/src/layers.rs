@@ -1,7 +1,7 @@
 //! Pipelines for the layers drawn over the level's materials: blended and additive meshes (fog,
 //! liquids, blood, dust, glows) and the pointer. They read the frame's bindings (common.wgsl).
 
-use crate::gpu::{scene_targets, Blend, Gpu, DEPTH_FORMAT};
+use crate::gpu::{premultiplied_targets, scene_targets, Blend, Gpu, DEPTH_FORMAT};
 
 /// A pipeline over the frame's bind group and up to two of the layer's own.
 pub fn layer_pipeline(
@@ -23,17 +23,7 @@ pub fn layer_pipeline(
     layouts.extend(groups.iter().map(|g| Some(*g)));
     let layout = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &layouts, immediate_size: 0 });
     let premultiplied = !gpu.independent_blend && blend != Blend::Opaque;
-    let targets = if premultiplied {
-        // one blend for every target: the shader writes each so that it blends as its own would
-        crate::gpu::SCENE_TARGETS
-            .iter()
-            .map(|f| {
-                Some(wgpu::ColorTargetState { format: *f, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })
-            })
-            .collect()
-    } else {
-        scene_targets(blend, keep_normal)
-    };
+    let targets = if premultiplied { premultiplied_targets() } else { scene_targets(blend, keep_normal) };
     let blending = [("BLEND_MODE", if blend == Blend::Additive { 2.0 } else { 1.0 }), ("KEEP_NORMAL", if keep_normal { 1.0 } else { 0.0 })];
     let lighting = [("SIGHT_LIGHT", 1.0)];
     let constants: Vec<(&str, f64)> = blending.iter().filter(|_| premultiplied).chain(lighting.iter().filter(|_| sight_light)).copied().collect();

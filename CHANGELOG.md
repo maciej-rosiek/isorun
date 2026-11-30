@@ -4,6 +4,9 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- Play offline on the home screen, beside the server's games and Watch: a game on this device with no account switch, and the character waiting in it ("Continue DCSS 0.34 · a level 3 Minotaur Berserker").
+- The web page starts again in browsers without WebGPU (Firefox, Safari): the travel exclusion marks and the actors' shadows stopped it there.
+- The web page on Linux draws with WebGL2: in Chrome without its Vulkan flag, WebGPU showed the page cut into shuffled blocks. `?webgpu` in the address brings WebGPU back.
 - Share the log (the home screen's utilities, and the Isorun menu in a game): what the app wrote down, to send with a report of a problem. On Android it goes to the share sheet, elsewhere to the clipboard. On Android the log also notes when the app is held up, and where, so a "not responding" can be traced.
 - A blow on an invisible monster ("You hit something.") shows and sounds: you swing, the hit lands on the cell you struck at with its sparks, its sound and its damage number; a blow from one ("Something hits you.") hurts you on the screen too.
 - Aiming with the arrow keys and stepping with Space no longer opens a quick slot or a screen now and then: Tab (autofight) no longer puts the keyboard on the HUD's buttons.

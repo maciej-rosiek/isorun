@@ -56,6 +56,9 @@ browsers keep it for good. A panic shows its message on the console.
   --use-webgpu-adapter=swiftshader` **and `--use-angle=swiftshader`**: without the last the
   canvas has no shared image to present to, the GPU process dies and the page stays white
   ("A valid external Instance reference no longer exists").
+- The page runs on WebGPU, and on WebGL2 where there is none and on desktop Linux, where
+  Chrome shows a WebGPU canvas in shuffled blocks unless its Vulkan flag is on. `?webgl` and
+  `?webgpu` pick one.
 - `?testbed&debug-view=N` shows one of the screen effects alone (post.wgsl: 1 the glow, 2 the
   occlusion, 3 the normals, 4 the blur).
 - A phone: `hasTouch` and `isMobile` work; a `deviceScaleFactor` above 1 does not, as

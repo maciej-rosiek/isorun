@@ -8,7 +8,7 @@
 //
 // CHROMIUM picks the browser (default: Playwright's). Headless Chromium has no WebGPU, so the
 // app runs on WebGL2 (SwiftShader): this is the WebGL2 check too. A second browser with
-// SwiftShader's WebGPU (Dawn on its Vulkan; `--use-angle=swiftshader` too, or the canvas cannot be
+// SwiftShader's WebGPU (`?webgpu`, as the app takes WebGL2 on Linux; Dawn on its Vulkan; `--use-angle=swiftshader` too, or the canvas cannot be
 // presented and the GPU process dies) checks that the browsers' shader compiler (Tint) takes the
 // shaders, which naga's checks do not show.
 import { createServer } from 'node:http'
@@ -118,7 +118,7 @@ try {
   }
   // the test bed on WebGPU: every shader compiles and the frame renders
   {
-    const { page, log, loaded } = await open('?testbed', webgpu)
+    const { page, log, loaded } = await open('?testbed&webgpu', webgpu)
     check(loaded, 'the test bed page starts on WebGPU')
     await page.waitForTimeout(Number(process.env.TESTBED_WAIT ?? 20_000))
     const backend = log.find((l) => /backend: (BrowserWebGpu|Gl)/.test(l))?.match(/backend: (\w+)/)?.[1] ?? 'unknown'
