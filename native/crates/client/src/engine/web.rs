@@ -66,7 +66,7 @@ pub(super) async fn init() {
     let Some(text) = value.as_string() else { return };
     let Ok(c) = serde_json::from_str::<Value>(&text) else { return };
     let s = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let build = Build { version: s("gamedata"), crawl_version: s("version") };
+    let build = Build { channel: "stable".into(), version: s("gamedata"), crawl_version: s("version") };
     let channel = Channel { gamedata_url: format!("{}gamedata/{}/", s("base"), build.version), save_dir: s("saveDir"), build };
     CHANNEL.with(|ch| *ch.borrow_mut() = Some(Rc::new(channel)));
 }
@@ -75,19 +75,22 @@ fn channel() -> Option<Rc<Channel>> {
     CHANNEL.with(|c| c.borrow().clone())
 }
 
-pub(super) fn build() -> Option<Build> {
-    channel().map(|c| c.build.clone())
+pub(super) fn builds() -> Vec<Build> {
+    channel().map(|c| vec![c.build.clone()]).unwrap_or_default()
 }
 
-/// The build the page serves, as the desktop's install names it (its folder is the server's).
-#[derive(Clone, Debug)]
-pub struct Install {
-    pub build: Build,
+pub(super) fn channels() -> Vec<ChannelState> {
+    let kept = js_kept().ok();
+    let progress = kept.as_deref().and_then(|k| k.parse().ok());
+    builds()
+        .into_iter()
+        .map(|b| ChannelState { channel: b.channel.clone(), installed: Some(b), kept: kept.as_deref() == Some("ready"), progress, ..Default::default() })
+        .collect()
 }
 
-pub fn install() -> Option<Install> {
-    build().map(|build| Install { build })
-}
+pub(super) fn download(_channel: &str, _wake: Wake) {}
+
+pub(super) fn check_updates(_wake: Wake) {}
 
 /// The profile's save folder (channels.ts `profileSaveDir`).
 fn profile_save_dir(c: &Channel, user: &str) -> String {
@@ -106,13 +109,6 @@ pub(super) fn save_info(_b: &Build, user: &str, reply: SaveReply) {
         let found = wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_string());
         reply(found);
     });
-}
-
-pub(super) fn kept_copy() -> Option<KeptCopy> {
-    match js_kept().ok()?.as_str() {
-        "ready" => Some(KeptCopy::Ready),
-        percent => percent.parse().ok().map(KeptCopy::Downloading),
-    }
 }
 
 pub(super) fn note_save(save_dir: &str, fields: &Value) {

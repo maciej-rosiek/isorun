@@ -30,6 +30,7 @@ impl FrontEnd {
                 .below(Below::Controls),
             View::Accounts => self.accounts_screen(),
             View::Versions => self.versions_screen(),
+            View::Offline => self.offline_screen(),
             View::Rc => self.rc_screen(),
             View::Servers => self.servers_screen(),
             View::AddServer => self.add_server_screen(),
@@ -101,7 +102,7 @@ impl FrontEnd {
                 let first = offered.first().map(|(g, _)| g.id.clone());
                 for (g, version) in &offered {
                     let save = self.save_of(g, version.as_deref(), Some(&who), where_.as_ref());
-                    let build = if server.offline { isorun_client::engine::install().and_then(|i| offline_fine(&i.build.crawl_version)) } else { None };
+                    let build = if server.offline { offline_channel_of(&g.id).and_then(|c| offline_fine(&c)) } else { None };
                     let mut r = Row::new(
                         format!("play:{}", g.id),
                         format!("{} {}", if save.is_some() { "Continue" } else { "Play" }, g.label),
@@ -131,6 +132,9 @@ impl FrontEnd {
             }
             if !server.offline {
                 rows.extend(self.play_offline_row());
+            }
+            if server.offline {
+                rows.push(offline_versions_row());
             }
             // nobody else plays on this device
             if !server.offline {
@@ -303,20 +307,99 @@ impl FrontEnd {
     }
 
     /// Play offline: the game on this device beside the server's, with the character waiting in
-    /// it, so playing offline needs no switch of accounts. None where there is no engine.
+    /// it, so playing offline needs no switch of accounts: the version played last, the others
+    /// on the versions screen. With none on the device yet, it leads there to download one.
     fn play_offline_row(&self) -> Option<Row> {
-        let build = isorun_client::engine::build()?;
+        let channels = isorun_client::engine::channels();
+        if channels.is_empty() {
+            return None;
+        }
+        let last = servers::get_last().filter(|l| l.server_id == "offline").and_then(|l| l.game_id);
+        let installed: Vec<&isorun_client::engine::ChannelState> = channels.iter().filter(|c| c.installed.is_some()).collect();
+        let channel = installed.iter().find(|c| c.installed.as_ref().map(|b| b.game_id()) == last).or(installed.first()).copied();
+        let Some(channel) = channel else {
+            let mut r = Row::new("play-offline", "Play offline", ">", "Download DCSS to play on this device, with no connection needed.", Act::OfflineVersions)
+                .sub("Download stable or trunk");
+            r.dot = true;
+            return Some(r);
+        };
+        let build = channel.installed.clone()?;
         let account = servers::offline_account();
         let label = build.label();
-        let save = self.offline_save.lock().ok().and_then(|s| s.clone());
+        let save = self.offline_saves.lock().ok().and_then(|s| s.get(&build.game_id()).cloned());
         let character = save.as_deref().map(|s| s.strip_prefix(&format!("{}, ", account.username)).unwrap_or(s).to_string());
         let (sub, hint) = match character {
             Some(c) => (format!("Continue {label} · {c}"), "Down the stairs to your game on this device. No connection needed.".to_string()),
             None => (format!("{label} on this device"), format!("A new character in {label}, on this device. No connection needed.")),
         };
         let mut r = Row::new("play-offline", "Play offline", ">", hint, Act::PlayOffline(account, build.game_id())).sub(sub);
-        r.fine = offline_fine(&build.crawl_version);
+        r.fine = offline_fine(channel);
+        r.dot = channels.iter().any(|c| c.update.is_some() && c.installed.is_some());
+        r.also.push(Beside {
+            id: "offline-versions".into(),
+            label: "(versions)".into(),
+            title: "Stable and trunk on this device: download, update, play.".into(),
+            act: Act::OfflineVersions,
+        });
         Some(r)
+    }
+
+    /// The offline versions: one row a channel, to play, download or update.
+    fn offline_screen(&mut self) -> Screen {
+        let account = servers::offline_account();
+        let saves = self.offline_saves.lock().map(|s| s.clone()).unwrap_or_default();
+        let mut rows = vec![Row::back("Back to the front.")];
+        let mut notices = Vec::new();
+        for c in isorun_client::engine::channels() {
+            let shown = c.installed.as_ref().or(c.update.as_ref());
+            let label = shown.map(|b| b.label()).unwrap_or_else(|| words::channel_label(&c.channel));
+            let id = format!("offline:{}", c.channel);
+            let mut r = match &c.installed {
+                Some(b) => {
+                    let save = saves.get(&b.game_id());
+                    let mut r = Row::new(
+                        id,
+                        format!("{} {label}", if save.is_some() { "Continue" } else { "Play" }),
+                        ">",
+                        match save {
+                            Some(_) => "Down the stairs to your game on this device.".to_string(),
+                            None => format!("A new character in {label}, on this device."),
+                        },
+                        Act::PlayOffline(account.clone(), b.game_id()),
+                    );
+                    r.sub = save.map(|s| s.strip_prefix(&format!("{}, ", account.username)).unwrap_or(s).to_string());
+                    r
+                }
+                None => {
+                    let act = if c.downloadable && c.update.is_some() && c.progress.is_none() { Act::DownloadEngine(c.channel.clone()) } else { Act::None };
+                    let mut r = Row::new(id, format!("Download {label}"), "+", words::download_hint(&c), act);
+                    r.off = c.update.is_none() || !c.downloadable;
+                    r
+                }
+            };
+            r.fine = offline_fine(&c);
+            if c.installed.is_some() && c.downloadable && c.progress.is_none() {
+                if let Some(u) = &c.update {
+                    r.also.push(Beside {
+                        id: format!("update:{}", c.channel),
+                        label: format!("(update, {})", words::size(c.size)),
+                        title: format!(
+                            "Download {} and play it from now on. Your saved game carries over.",
+                            words::engine_build(&u.crawl_version).unwrap_or(u.label())
+                        ),
+                        act: Act::DownloadEngine(c.channel.clone()),
+                    });
+                    r.dot = true;
+                }
+            }
+            if let Some(e) = &c.error {
+                notices.push(Notice { text: format!("{label}: {e}"), error: true, hint: false, ask: false });
+            }
+            rows.push(r);
+        }
+        let mut sc = list(Cls::List, "Offline versions", Some("Crawl on this device: the stable release and trunk, its development."), rows);
+        sc.notices = notices;
+        sc
     }
 
     /// Who waits in a game, when the server is the one saying so: the lobby's own word, the
@@ -917,8 +1000,23 @@ fn hint(text: &str) -> Notice {
 #[allow(dead_code)]
 fn _server(_: &ServerInfo) {}
 
-/// An offline game's small print: the build, and on the web how far the page's copy of it is.
-fn offline_fine(crawl_version: &str) -> Option<String> {
-    let copy = isorun_client::engine::kept_copy().map(words::kept_copy);
-    [words::engine_build(crawl_version), copy].into_iter().flatten().reduce(|a, b| format!("{a} · {b}"))
+/// The channel an offline game id plays.
+fn offline_channel_of(game_id: &str) -> Option<isorun_client::engine::ChannelState> {
+    isorun_client::engine::channels().into_iter().find(|c| c.installed.as_ref().is_some_and(|b| b.game_id() == game_id))
+}
+
+/// The row under an offline account's games that leads to the versions, with a dot for an update.
+fn offline_versions_row() -> Row {
+    let channels = isorun_client::engine::channels();
+    let updates: Vec<String> = channels.iter().filter(|c| c.installed.is_some() && c.update.is_some()).map(|c| words::channel_label(&c.channel)).collect();
+    let mut r = Row::new("offline-versions", "Offline versions", "+", "Stable and trunk on this device: download, update, play.", Act::OfflineVersions);
+    r.sub = if updates.is_empty() { None } else { Some(format!("An update for {}", updates.join(" and "))) };
+    r.dot = !updates.is_empty();
+    r
+}
+
+/// An offline game's small print: the build, and how its download or its copy on the device is.
+fn offline_fine(c: &isorun_client::engine::ChannelState) -> Option<String> {
+    let build = c.installed.as_ref().or(c.update.as_ref()).and_then(|b| words::engine_build(&b.crawl_version));
+    [build, words::channel_state(c)].into_iter().flatten().reduce(|a, b| format!("{a} · {b}"))
 }

@@ -28,7 +28,11 @@ fn read_install(dir: &Path) -> Option<Install> {
         dir: dir.to_path_buf(),
         crawl,
         gamedata,
-        build: Build { crawl_version: info.get("version").and_then(Value::as_str).unwrap_or(&version).to_string(), version },
+        build: Build {
+            channel: info.get("channel").and_then(Value::as_str).unwrap_or("stable").to_string(),
+            crawl_version: info.get("version").and_then(Value::as_str).unwrap_or(&version).to_string(),
+            version,
+        },
     })
 }
 
@@ -71,7 +75,12 @@ fn checkout_install() -> Option<Install> {
     let commit = std::fs::read_to_string(engine.join(".work/stable.commit")).ok()?.trim().to_string();
     let info: Value = std::fs::read_to_string(engine.join("dist/stable/engine.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
     let crawl_version = info.get("version").and_then(Value::as_str).unwrap_or("0.34").to_string();
-    Some(Install { dir: source.clone(), crawl, gamedata: source.join("webserver/game_data/static"), build: Build { version: commit, crawl_version } })
+    Some(Install {
+        dir: source.clone(),
+        crawl,
+        gamedata: source.join("webserver/game_data/static"),
+        build: Build { channel: "stable".into(), version: commit, crawl_version },
+    })
 }
 
 /// The engine on this device, if there is one.
@@ -92,9 +101,17 @@ pub fn install() -> Option<&'static Install> {
         .as_ref()
 }
 
-pub(super) fn build() -> Option<Build> {
-    install().map(|i| i.build.clone())
+pub(super) fn builds() -> Vec<Build> {
+    install().map(|i| vec![i.build.clone()]).unwrap_or_default()
 }
+
+pub(super) fn channels() -> Vec<ChannelState> {
+    builds().into_iter().map(|b| ChannelState { channel: b.channel.clone(), installed: Some(b), kept: true, ..Default::default() }).collect()
+}
+
+pub(super) fn download(_channel: &str, _wake: Wake) {}
+
+pub(super) fn check_updates(_wake: Wake) {}
 
 pub(super) fn gamedata_file(version: &str, file: &str) -> Result<Vec<u8>, String> {
     let i = install().ok_or("no offline engine")?;

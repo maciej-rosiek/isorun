@@ -81,8 +81,10 @@ pub fn write_rc(profile: &str, contents: &str) {
 }
 
 /// One engine build, as the lobby offers it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Build {
+    /// `stable` or `trunk` ([`CHANNELS`]).
+    pub channel: String,
     /// The gamedata version `game_client` announces: the crawl commit.
     pub version: String,
     /// crawl's own version string, `0.34.1-4-g0e95e087e2`.
@@ -228,27 +230,39 @@ impl OfflineServer {
         self.push(ConnEvent::Diagnostic(text));
     }
 
-    /// The lobby's "Play now" line (game_links.html): the build's link, on the save in brackets
-    /// after its name when the profile has one waiting.
+    /// The lobby's "Play now" line (game_links.html): a link for each build this device plays,
+    /// on the save in brackets after its name when the profile has one waiting. Sent once every
+    /// build's save is known.
     fn send_game_links(&mut self) {
-        let Some(b) = host::build() else { return };
-        let href = format!("#play-{}", b.game_id());
-        let (out, wake) = (self.out.clone(), self.wake.clone());
-        let label = b.label();
-        host::save_info(
-            &b,
-            &self.user,
-            Box::new(move |save: Option<String>| {
-                let content = match save {
-                    Some(save) => format!("<span>{} <span><a href=\"{href}\">[{}]</a></span></span>", escape_html(&label), escape_html(&save)),
-                    None => format!("<span><a href=\"{href}\">{}</a></span>", escape_html(&label)),
-                };
-                if let Ok(mut o) = out.lock() {
-                    o.push(ConnEvent::Message(json!({ "msg": "set_game_links", "content": content })));
-                }
-                wake();
-            }),
-        );
+        let builds = host::builds();
+        if builds.is_empty() {
+            return;
+        }
+        let spans: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(vec![None; builds.len()]));
+        for (i, b) in builds.iter().enumerate() {
+            let href = format!("#play-{}", b.game_id());
+            let (out, wake, spans) = (self.out.clone(), self.wake.clone(), spans.clone());
+            let label = b.label();
+            host::save_info(
+                b,
+                &self.user,
+                Box::new(move |save: Option<String>| {
+                    let span = match save {
+                        Some(save) => format!("<span>{} <span><a href=\"{href}\">[{}]</a></span></span>", escape_html(&label), escape_html(&save)),
+                        None => format!("<span><a href=\"{href}\">{}</a></span>", escape_html(&label)),
+                    };
+                    let Ok(mut spans) = spans.lock() else { return };
+                    spans[i] = Some(span);
+                    if spans.iter().all(Option::is_some) {
+                        let content: String = spans.iter().flatten().cloned().collect();
+                        if let Ok(mut o) = out.lock() {
+                            o.push(ConnEvent::Message(json!({ "msg": "set_game_links", "content": content })));
+                        }
+                        wake();
+                    }
+                }),
+            );
+        }
     }
 
     fn receive(&mut self, msg: Value) {
@@ -324,7 +338,7 @@ impl OfflineServer {
         if self.game.is_some() {
             return;
         }
-        let Some(b) = host::build().filter(|b| b.game_id() == id) else {
+        let Some(b) = host::builds().into_iter().find(|b| b.game_id() == id) else {
             self.emit(json!({ "msg": "game_ended", "reason": "error", "message": format!("No offline game \"{id}\".") }));
             self.emit(json!({ "msg": "go_lobby" }));
             return;
@@ -642,10 +656,9 @@ impl Drop for OfflineServer {
     }
 }
 
-/// Whether this build plays offline: the engine is on this device (or, on the web, served beside
-/// the page and its pointer read: [`init`]).
+/// Whether this build plays offline: a channel is installed, or can be downloaded ([`channels`]).
 pub fn available() -> bool {
-    host::build().is_some()
+    !host::channels().is_empty()
 }
 
 /// Offline gamedata is read from the engine (or the page's memory), not fetched by the session.
@@ -658,7 +671,7 @@ pub fn gamedata_file(version: &str, file: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn connect(wake: Wake) -> Box<dyn Transport> {
-    if host::build().is_none() {
+    if host::builds().is_empty() {
         return Box::new(Missing { told: false });
     }
     Box::new(OfflineServer::new(wake))
@@ -697,37 +710,57 @@ use native as host;
 #[cfg(target_arch = "wasm32")]
 use web as host;
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use native::{install, Install};
-#[cfg(target_arch = "wasm32")]
-pub use web::{install, Install};
+/// The lines of crawl the device plays offline: its newest release, and its development.
+pub const CHANNELS: [&str; 2] = ["stable", "trunk"];
 
-/// The engine build this device plays, if any.
-pub fn build() -> Option<Build> {
-    host::build()
+/// One channel on this device: the build it plays, and the newer one published.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChannelState {
+    /// `stable` or `trunk` ([`CHANNELS`]).
+    pub channel: String,
+    /// The build its games play: installed on this device, or (the web, online) served.
+    pub installed: Option<Build>,
+    /// A published build to download: newer than the installed one, or the first.
+    pub update: Option<Build>,
+    /// The bytes that download takes.
+    pub size: u64,
+    /// The download under way, in percent.
+    pub progress: Option<u8>,
+    /// Whether the installed build plays with no connection.
+    pub kept: bool,
+    /// Why the last download or look for updates failed.
+    pub error: Option<String>,
+    /// Whether this device can download the channel at all (Android runs only the crawl its APK
+    /// ships).
+    pub downloadable: bool,
 }
 
-/// How far the web page's own copy of the engine is (`native/web/engine/keep.ts`): every file of
-/// the build on the device, so it plays with no connection, or coming down. An app's engine is
-/// installed with it, so it has no copy to tell of.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum KeptCopy {
-    Ready,
-    Downloading(u8),
+/// Every channel this device has or can download, in [`CHANNELS`] order.
+pub fn channels() -> Vec<ChannelState> {
+    host::channels()
 }
 
-pub fn kept_copy() -> Option<KeptCopy> {
-    #[cfg(target_arch = "wasm32")]
-    return web::kept_copy();
-    #[cfg(not(target_arch = "wasm32"))]
-    None
+/// Download a channel's [`ChannelState::update`] and play it from then on: the first install, or
+/// an update. It runs in the background; `wake` is called as it goes.
+pub fn download(channel: &str, wake: Wake) {
+    host::download(channel, wake)
 }
 
-/// The character waiting in a profile's save on this device, in the lobby's words ("Kai, a level 3
-/// Minotaur Berserker of Trog"); none when there is no save, or no engine.
-pub fn save_info(profile: &str, reply: impl FnOnce(Option<String>) + Send + 'static) {
-    let Some(b) = host::build() else { return reply(None) };
-    host::save_info(&b, profile, Box::new(reply));
+/// Look again for what is published (at most every few minutes): [`channels`] shows it once
+/// it lands, and `wake` is called.
+pub fn check_updates(wake: Wake) {
+    host::check_updates(wake)
+}
+
+/// The builds this device plays now, one a channel.
+pub fn builds() -> Vec<Build> {
+    host::builds()
+}
+
+/// The character waiting in a profile's save for a build, in the lobby's words ("Kai, a level 3
+/// Minotaur Berserker of Trog"); none when there is no save.
+pub fn save_info(build: &Build, profile: &str, reply: impl FnOnce(Option<String>) + Send + 'static) {
+    host::save_info(build, profile, Box::new(reply));
 }
 
 #[cfg(not(target_arch = "wasm32"))]

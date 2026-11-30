@@ -326,11 +326,37 @@ pub fn engine_build(version: &str) -> Option<String> {
     (!v.is_empty()).then(|| v.to_string())
 }
 
-/// The web page's copy of the engine, after the build on Play offline's row.
-pub fn kept_copy(copy: isorun_client::engine::KeptCopy) -> String {
-    match copy {
-        isorun_client::engine::KeptCopy::Ready => "ready offline".into(),
-        isorun_client::engine::KeptCopy::Downloading(percent) => format!("saving for offline play, {percent}%"),
+/// A channel's name before any build of it is known: `DCSS stable`, `DCSS trunk`.
+pub fn channel_label(channel: &str) -> String {
+    format!("DCSS {channel}")
+}
+
+/// A download's size, `45 MB`.
+pub fn size(bytes: u64) -> String {
+    format!("{} MB", bytes.div_ceil(1_000_000).max(1))
+}
+
+/// What a version's row says of it after its build: a download under way, an update waiting, or
+/// (on the web, where a game can also play from the network) that it is on the device.
+pub fn channel_state(c: &isorun_client::engine::ChannelState) -> Option<String> {
+    if let Some(p) = c.progress {
+        return Some(format!("downloading {p}%"));
+    }
+    if let Some(e) = &c.error {
+        return Some(if c.installed.is_some() { "update failed".into() } else { format!("download failed: {e}") });
+    }
+    if c.installed.is_some() && c.update.is_some() {
+        return Some("update available".into());
+    }
+    (cfg!(target_arch = "wasm32") && c.kept).then(|| "ready offline".into())
+}
+
+/// The hint of a version not on the device yet.
+pub fn download_hint(c: &isorun_client::engine::ChannelState) -> String {
+    match (&c.update, c.downloadable) {
+        (_, false) => "This version does not come to this device.".into(),
+        (Some(_), true) => format!("Download it ({}) to play on this device, with no connection needed.", size(c.size)),
+        (None, true) => "Not published yet, or not reachable: try again with a connection.".into(),
     }
 }
 

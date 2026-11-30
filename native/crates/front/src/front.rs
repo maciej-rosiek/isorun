@@ -134,6 +134,8 @@ pub enum View {
     Controls,
     Accounts,
     Versions,
+    /// The offline versions: stable and trunk on this device, to download, update and play.
+    Offline,
     Rc,
     Servers,
     AddServer,
@@ -200,6 +202,10 @@ pub enum Act {
     Play(Account, String),
     /// A game on this device as an offline account, whichever account the front stands on.
     PlayOffline(Account, String),
+    /// The offline versions screen.
+    OfflineVersions,
+    /// Download a channel's newer build (its first, or an update).
+    DownloadEngine(String),
     Watch,
     ServersWatch,
     ServersAdd,
@@ -511,8 +517,8 @@ pub struct FrontEnd {
     watching: Option<String>,
     pub(crate) boot_text: String,
     pub(crate) last_frame: f64,
-    /// The character waiting in Play offline's save, as the engine last said.
-    pub(crate) offline_save: Arc<Mutex<Option<String>>>,
+    /// The character waiting in each offline game's save (by game id), as the engine last said.
+    pub(crate) offline_saves: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl FrontEnd {
@@ -581,7 +587,7 @@ impl FrontEnd {
             watching: None,
             boot_text: String::new(),
             last_frame: isorun_client::platform::seconds(),
-            offline_save: Arc::new(Mutex::new(None)),
+            offline_saves: Arc::new(Mutex::new(HashMap::new())),
         };
         f.show_home();
         f
@@ -881,7 +887,10 @@ impl FrontEnd {
                 SessionEvent::State(m) => self.on_message(&m),
                 SessionEvent::Closed(reason) => {
                     // only a screen that stands on the connection says it
-                    let says = matches!(self.view, View::Login | View::Register | View::Home | View::Watch | View::Accounts | View::Versions | View::Rc);
+                    let says = matches!(
+                        self.view,
+                        View::Login | View::Register | View::Home | View::Watch | View::Accounts | View::Versions | View::Offline | View::Rc
+                    );
                     self.schedule_retry(now);
                     if says {
                         self.error =
@@ -1418,6 +1427,7 @@ impl FrontEnd {
             }
             View::Watch => self.go_home(),
             View::Accounts => self.show_home(),
+            View::Offline => self.show_home(),
             View::Versions => {
                 let a = self.versions_of.take();
                 self.show_accounts(a.map(|a| format!("versions:{}/{}", a.server_id, a.username)));
@@ -1485,18 +1495,31 @@ impl FrontEnd {
         }
     }
 
-    /// Ask the engine what waits in Play offline's save; the home screen shows it once it lands.
+    /// Ask the engine what waits in each offline game's save, and what is published of each
+    /// version; the screens show both once they land.
     fn ask_offline_save(&self) {
         if !servers::offline_offered() {
             return;
         }
-        let (kept, wake) = (self.offline_save.clone(), self.wake.clone());
-        isorun_client::engine::save_info(&servers::offline_account().username, move |save| {
-            if let Ok(mut k) = kept.lock() {
-                *k = save;
-            }
-            wake();
-        });
+        isorun_client::engine::check_updates(self.wake.clone());
+        let profile = servers::offline_account().username;
+        for build in isorun_client::engine::builds() {
+            let (kept, wake, id) = (self.offline_saves.clone(), self.wake.clone(), build.game_id());
+            isorun_client::engine::save_info(&build, &profile, move |save| {
+                if let Ok(mut k) = kept.lock() {
+                    match save {
+                        Some(s) => k.insert(id, s),
+                        None => k.remove(&id),
+                    };
+                }
+                wake();
+            });
+        }
+    }
+
+    pub(crate) fn show_offline(&mut self) {
+        self.ask_offline_save();
+        self.set_view(View::Offline);
     }
 
     /// Open the screen an address names (menu.ts `open`, the web build's paths: `settings`,
@@ -1751,6 +1774,8 @@ impl FrontEnd {
                 self.out = Some(FrontAction::ShareLog);
             }
             Act::Play(a, g) => self.connect_to(&a, Some(Intent::Play(g)), true),
+            Act::OfflineVersions => self.show_offline(),
+            Act::DownloadEngine(channel) => isorun_client::engine::download(&channel, self.wake.clone()),
             Act::PlayOffline(a, g) => {
                 servers::add_account(&a);
                 self.connect_to(&a, Some(Intent::Play(g)), true);
