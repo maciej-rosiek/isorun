@@ -298,9 +298,9 @@ fn fs_sprite(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     return outputs(lit_surface(MODEL_CLAY, s, light), colour.a, in, face, light);
 }
 
-const OUTLINE_REACH: f32 = 2.5;
+const OUTLINE_REACH: f32 = 1.5;
 const OUTLINE_DIRECTIONS: i32 = 12;
-const OUTLINE_STRENGTH: f32 = 0.65;
+const OUTLINE_STRENGTH: f32 = 0.35;
 
 fn coverage_at(in: VertexOut, uv: vec2<f32>) -> f32 {
     let inside = all(uv >= in.uv_rect.xy) && all(uv <= in.uv_rect.zw);
