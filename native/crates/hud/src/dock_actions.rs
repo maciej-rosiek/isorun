@@ -44,6 +44,8 @@ pub enum Underfoot {
 pub struct DockContext {
     pub under: Underfoot,
     pub hostiles_in_view: usize,
+    /// crawl said there is nothing left to explore here (`explore_done`)
+    pub explored: bool,
 }
 
 /// context.ts `targetFor` on the square underfoot, for a game screen that has no context of its
@@ -125,15 +127,26 @@ pub fn dock_actions(ctx: &DockContext, scene: &Scene) -> Vec<DockAction> {
         out.push(here("door", "Close door".into(), DockIcon::Dngn("DNGN_OPEN_DOOR"), keys("Close door", "C"), KeyHint::keys(&["C"])));
     }
     let standing = |id, label: &str, icon, action, key| DockAction { id, label: label.into(), icon, action, here: false, key };
+    let on_stairs = out.iter().any(|a| a.id == "stairs");
+    let (up, down) = if on_stairs { (false, false) } else { known_stairs(scene) };
+    // the level explored and its stairs down known: the main action goes there instead
+    let descend = ctx.explored && down && ctx.hostiles_in_view == 0;
     if ctx.hostiles_in_view > 0 {
         out.push(standing("fight", "Autofight", DockIcon::Gui("CMD_AUTOFIGHT"), control("Autofight", 9), KeyHint::keys(&["Tab"]).pad(Glyph::RT)));
+    } else if descend {
+        out.push(standing(
+            "descend",
+            "Explored: travel down the stairs",
+            DockIcon::Dngn("DNGN_STONE_STAIRS_DOWN"),
+            travel_one_level("Travel down", ">"),
+            KeyHint::keys(&["G", ">"]),
+        ));
     } else {
-        out.push(standing("explore", "Explore", DockIcon::Gui("CMD_EXPLORE"), keys("Explore", "o"), KeyHint::keys(&["o"]).pad(Glyph::LT)));
+        let label = if ctx.explored { "Explored (nothing left to find)" } else { "Explore" };
+        out.push(standing("explore", label, DockIcon::Gui("CMD_EXPLORE"), keys("Explore", "o"), KeyHint::keys(&["o"]).pad(Glyph::LT)));
     }
     out.push(standing("rest", "Rest", DockIcon::Gui("CMD_REST"), keys("Rest", "5"), KeyHint::keys(&["5"]).pad(Glyph::LB).hold()));
     out.push(standing("wait", "Wait a turn", DockIcon::Gui("CMD_WAIT"), keys("Wait", "."), KeyHint::keys(&["."]).pad(Glyph::LB)));
-    let on_stairs = out.iter().any(|a| a.id == "stairs");
-    let (up, down) = if on_stairs { (false, false) } else { known_stairs(scene) };
     if up {
         out.push(standing(
             "travel-up",
@@ -143,7 +156,7 @@ pub fn dock_actions(ctx: &DockContext, scene: &Scene) -> Vec<DockAction> {
             KeyHint::keys(&["G", "<"]),
         ));
     }
-    if down {
+    if down && !descend {
         out.push(standing(
             "travel-down",
             "Travel down the stairs",
@@ -197,7 +210,7 @@ mod tests {
     #[test]
     fn the_square_first_then_the_standing_ones() {
         let s = scene_with(Some(Feature::Stairs { dir: UpDown::Down, branch: false, exit: false }));
-        let ctx = DockContext { under: underfoot(&s, Some("a +0 dagger")), hostiles_in_view: 0 };
+        let ctx = DockContext { under: underfoot(&s, Some("a +0 dagger")), hostiles_in_view: 0, explored: false };
         let a = dock_actions(&ctx, &s);
         let ids: Vec<&str> = a.iter().map(|a| a.id).collect();
         assert_eq!(ids, ["stairs", "pickup", "explore", "rest", "wait", "travel", "search"]);
@@ -207,6 +220,23 @@ mod tests {
         assert_eq!(a[1].label, "Pick up a +0 dagger");
         // the pile on a feature is not what A takes
         assert_eq!(a[1].key.pad, None);
+    }
+
+    #[test]
+    fn an_explored_level_offers_its_stairs_down_in_explores_place() {
+        let mut s = scene_with(None);
+        let stairs = Feature::Stairs { dir: UpDown::Down, branch: false, exit: false };
+        s.cells.insert(cell_key(9, 9), SceneCell { x: 9, y: 9, kind: CellKind::Floor, feature: Some(stairs), ..Default::default() });
+        let ids = |explored| -> Vec<&str> {
+            let ctx = DockContext { under: underfoot(&s, None), hostiles_in_view: 0, explored };
+            dock_actions(&ctx, &s).iter().map(|a| a.id).collect()
+        };
+        assert_eq!(ids(false), ["explore", "rest", "wait", "travel-down", "travel", "search"]);
+        assert_eq!(ids(true), ["descend", "rest", "wait", "travel", "search"]);
+        // no stairs down known: Explore stays, and says it is done
+        s.cells.remove(&cell_key(9, 9));
+        let ctx = DockContext { under: underfoot(&s, None), hostiles_in_view: 0, explored: true };
+        assert_eq!(dock_actions(&ctx, &s)[0].label, "Explored (nothing left to find)");
     }
 
     #[test]
@@ -222,7 +252,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let ctx = DockContext { under: underfoot(&s, None), hostiles_in_view: 2 };
+        let ctx = DockContext { under: underfoot(&s, None), hostiles_in_view: 2, explored: false };
         let ids: Vec<&str> = dock_actions(&ctx, &s).iter().map(|a| a.id).collect();
         assert_eq!(ids, ["fight", "rest", "wait", "travel-up", "travel", "search"]);
     }

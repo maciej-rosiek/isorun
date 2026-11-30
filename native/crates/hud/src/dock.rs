@@ -79,7 +79,7 @@ const ICON: IconSizes = IconSizes { button: 40.0, action: 44.0, main: 44.0, slot
 const COMPACT_ICON: IconSizes = IconSizes { button: 30.0, action: 30.0, main: 44.0, slot: 28.0 };
 
 fn is_main(id: &str) -> bool {
-    id == "fight" || id == "explore"
+    id == "fight" || id == "explore" || id == "descend"
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]

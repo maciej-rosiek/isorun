@@ -4,6 +4,7 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- Once crawl says the level is explored, the dock's main action becomes the way down: travel to the stairs down, in Explore's place, until a door opens onto new ground or a new item turns up.
 - At low health the edges of the view swell red with each blow that leaves you under a third of your hit points, then fade: crawl's red warning flash, which the isometric view did not show.
 - Fights show what a blow was made of: a flaming brand throws fire sparks and a warm flash, frost falls in pale crystals, lightning darts, poison and acid drip, draining and magic drift up in violet; the damage number takes the colour, and the sound of the element rings under the blow.
 - A shield block shows: gold sparks fly back at the attacker, "block" floats up, and a knock sounds, where it used to read as a hit, or as nothing.

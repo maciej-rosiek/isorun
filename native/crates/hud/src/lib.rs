@@ -9,6 +9,7 @@ pub mod damage_numbers;
 pub mod dock;
 pub mod dock_actions;
 pub mod dock_memory;
+pub mod explore_done;
 pub mod gear;
 pub mod glyphs;
 pub mod grid;

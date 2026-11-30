@@ -15,7 +15,7 @@ use crate::pack_tabs::is_pack;
 use crate::paint::BoxCache;
 use crate::quick_slots::{abilities_from_menu, quick_slots, slot_choices, spells_from_menu, QuickSlot, SlotRef, SlotSources, TileLayer};
 use crate::screens::{Screen, ScreenData, ScreenEvent, ScreenId, ScreenOp};
-use crate::{chat::Chat, damage_numbers::DamageNumbers, more_cue::MoreCue, near_death::NearDeath, style};
+use crate::{chat::Chat, damage_numbers::DamageNumbers, explore_done::ExploreDone, more_cue::MoreCue, near_death::NearDeath, style};
 use crate::{Action, Device, HudCommand, Mode};
 use egui::{Pos2, Rect};
 use isorun_client::servers::Settings;
@@ -143,6 +143,7 @@ pub struct Hud {
     pub damage: DamageNumbers,
     more_cue: MoreCue,
     near_death: NearDeath,
+    explore_done: ExploreDone,
     pub chat: Chat,
     boxes: BoxCache,
     screen: Option<Screen>,
@@ -264,6 +265,7 @@ impl Hud {
             damage: DamageNumbers::default(),
             more_cue: MoreCue::default(),
             near_death: NearDeath::default(),
+            explore_done: ExploreDone::default(),
             chat: Chat::new(),
             boxes: BoxCache::default(),
             screen: None,
@@ -517,12 +519,14 @@ impl Hud {
         let watching = st.watching.is_some();
         self.slots = if watching { vec![] } else { quick_slots(&self.memory.pins, &self.slot_sources(st)) };
         let mut v = DockView::from_player(&st.player);
+        let explored = self.explore_done.update(st, cx.scene);
         if cx.mode == Mode::Command && !watching {
             let label = floor_items_label(st);
-            let dctx = cx
-                .dock_context
-                .clone()
-                .unwrap_or_else(|| DockContext { under: underfoot(cx.scene, label.as_deref()), hostiles_in_view: hostiles_in_view(cx.scene) });
+            let dctx = cx.dock_context.clone().unwrap_or_else(|| DockContext {
+                under: underfoot(cx.scene, label.as_deref()),
+                hostiles_in_view: hostiles_in_view(cx.scene),
+                explored,
+            });
             v.actions = dock_actions(&dctx, cx.scene);
         }
         v.slots = self.slots.clone();
