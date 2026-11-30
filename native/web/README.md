@@ -13,9 +13,22 @@ folders, notes and rc files on one origin, so its saves play on).
 
 The build is the whole site: the page, the app's module, the bridge, and the files the page
 fetches by path (the sounds at `/audio/`, the icons, the favicon and the Steam art that
-`STEAM.md` links, copied from `native/assets`), with `_headers` (the cache rules) and `sw.js`
-(which removes the TypeScript client's service worker from a browser that still has it). The
-page looks for the engine at `/engine/` on its origin, or at `?engine=<url>`.
+`STEAM.md` links, copied from `native/assets`), with `_headers` (the cache rules) and `sw.js`.
+The page looks for the engine at `/engine/` on its origin, or at `?engine=<url>`.
+
+## With no connection
+
+`sw.js`, the page's service worker (registered by `engine-bridge.ts` on a secure page), keeps
+the app on the device: the build lists every file the page needs (`shell.mjs` writes the list
+and its version into the built `sw.js`), and its install keeps them all or none. A page load
+goes to the network first and to the kept page when no answer comes in four seconds, so a new
+deploy shows at once while online. The first offline game on a device starts keeping the
+engine (`engine/keep.ts`): every file of the build its `engine.json` lists (about 45 MB),
+a file at a time, into the `isorun-engine` cache, and once the build is whole its pointer
+beside them, which the service worker answers with when the network does not. From then on
+each page load brings a new build down the same way and drops the old one. Play offline's row
+says "ready offline" or how far the download is (`isorunEngine.kept()`, `engine::kept_copy`).
+`test.mjs` plays a game, waits for the copy, cuts the network and plays again.
 
 The hosted page (https://isorun.maciej-rosiek.workers.dev) serves it at its root, through the
 Worker in `worker/` (`wrangler.jsonc`, deployed by `.github/workflows/isorun-cloudflare.yml`); its

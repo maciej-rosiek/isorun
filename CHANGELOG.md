@@ -4,6 +4,7 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- The web page works with no connection: after your first offline game it saves the game's engine on your device, and from then on it opens and plays offline with no internet. Play offline says "ready offline" once it is saved, and how far it is until then.
 - Play offline on the home screen, beside the server's games and Watch: a game on this device with no account switch, and the character waiting in it ("Continue DCSS 0.34 · a level 3 Minotaur Berserker").
 - The web page starts again in browsers without WebGPU (Firefox, Safari): the travel exclusion marks and the actors' shadows stopped it there.
 - The web page on Linux draws with WebGL2: in Chrome without its Vulkan flag, WebGPU showed the page cut into shuffled blocks. `?webgpu` in the address brings WebGPU back.

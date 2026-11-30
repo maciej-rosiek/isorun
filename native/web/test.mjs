@@ -87,6 +87,39 @@ async function painted(page) {
   return { size: shot.length, hash: createHash('sha1').update(shot).digest('hex').slice(0, 8) }
 }
 
+/** An offline game through the bridge: the engine boots in a worker and draws its first map. */
+function offlineGame(page) {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const out = []
+        let done = false
+        const finish = (r) => {
+          if (!done) {
+            done = true
+            resolve(r)
+          }
+        }
+        const args = JSON.stringify(['-headless', '-webtiles-socket', 'bridge', '-name', 'WebSmoke'])
+        const started = performance.now()
+        const h = globalThis.isorunEngine.launch(
+          '/crawl-0.34~websmoke',
+          args,
+          '',
+          (text) => {
+            out.push(text)
+            if (text.includes('"newgame-choice"')) h.keys('a')
+            if (text.includes('"msg":"map"')) finish({ ok: true, ms: Math.round(performance.now() - started) })
+          },
+          (code) => finish({ ok: false, why: `exit ${code}` }),
+          (m) => finish({ ok: false, why: m }),
+        )
+        h.control(JSON.stringify({ msg: 'attach', primary: true }))
+        setTimeout(() => finish({ ok: false, why: 'timeout', tail: out.join('').slice(-500) }), 180_000)
+      }),
+  )
+}
+
 try {
   // the home screen
   {
@@ -132,37 +165,29 @@ try {
   {
     const { page, loaded } = await open('')
     check(loaded, 'the page starts for the engine')
-    const result = await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const out = []
-          let done = false
-          const finish = (r) => {
-            if (!done) {
-              done = true
-              resolve(r)
-            }
-          }
-          const args = JSON.stringify(['-headless', '-webtiles-socket', 'bridge', '-name', 'WebSmoke'])
-          const started = performance.now()
-          const h = globalThis.isorunEngine.launch(
-            '/crawl-0.34~websmoke',
-            args,
-            '',
-            (text) => {
-              out.push(text)
-              if (text.includes('"newgame-choice"')) h.keys('a')
-              if (text.includes('"msg":"map"')) finish({ ok: true, ms: Math.round(performance.now() - started) })
-            },
-            (code) => finish({ ok: false, why: `exit ${code}` }),
-            (m) => finish({ ok: false, why: m }),
-          )
-          h.control(JSON.stringify({ msg: 'attach', primary: true }))
-          setTimeout(() => finish({ ok: false, why: 'timeout', tail: out.join('').slice(-500) }), 180_000)
-        }),
-    )
+    const result = await offlineGame(page)
     check(result.ok, `an offline game starts in the worker (${result.ms ?? result.why} ms) ${result.tail ?? ''}`)
     await page.close()
+  }
+  // the page and the engine kept on the device: an offline game brings the engine down whole
+  // (Play offline's row says ready offline), and with the network gone the page opens and plays
+  {
+    const ctx = await browser.newContext()
+    const { page, loaded } = await open('', ctx)
+    check(loaded, 'the page starts to be kept')
+    check((await offlineGame(page)).ok, 'an offline game starts, to keep the engine')
+    const ready = await page.waitForFunction(() => globalThis.isorunEngine.kept() === 'ready', null, { timeout: 300_000 }).then(() => true, () => false)
+    check(ready, `the engine is kept on the device (${await page.evaluate(() => globalThis.isorunEngine.kept())})`)
+    await ctx.setOffline(true)
+    await page.reload()
+    const opened = await page.waitForFunction(() => !document.getElementById('loading'), null, { timeout: 120_000 }).then(() => true, () => false)
+    check(opened, 'with no connection the page opens')
+    const engine = await page.evaluate(async () => (globalThis.isorunEngine ? await globalThis.isorunEngine.channel() : null))
+    check(!!engine, 'with no connection the engine is offered')
+    const result = await offlineGame(page)
+    check(result.ok, `with no connection an offline game starts (${result.ms ?? result.why} ms)`)
+    await page.screenshot({ path: join(OUT, 'offline.png') })
+    await ctx.close()
   }
   // a phone's browser (touch events, as Chrome on Android hands them to eframe): an offline game
   // is started, a tap on the dungeon must walk (crawl is sent a click_cell), and the Settings over

@@ -2,7 +2,7 @@
 # Builds the app for the web: the app crate for wasm32 with wasm-bindgen's web target, the page
 # (index.html), the offline engine's bridge (engine-bridge.ts and engine/worker.ts, bundled with
 # esbuild) and the files the page fetches (the sounds, the icons, the Steam art of STEAM.md, from
-# native/assets; _headers and sw.js), into native/web/dist (or the folder given): the whole site
+# native/assets; _headers and sw.js, which shell.mjs gives the list of the app's files to keep), into native/web/dist (or the folder given): the whole site
 # the hosted page serves at its root (wrangler.jsonc).
 #
 #   native/web/build.sh [out dir]
@@ -48,5 +48,6 @@ cp "$HERE/tile-workers.js" "$HERE/_headers" "$HERE/sw.js" "$OUT/"
 # what the page fetches by path: the sounds (/audio/, app.rs), the icons, the Steam art
 rm -rf "$OUT/audio" "$OUT/icons" "$OUT/steam"
 cp -R "$NATIVE/assets/audio" "$NATIVE/assets/icons" "$NATIVE/assets/steam" "$NATIVE/assets/favicon.svg" "$OUT/"
+node "$HERE/shell.mjs" "$OUT"
 du -sh "$OUT/pkg-$hash/isorun_app_bg.wasm"
 echo "web build -> $OUT (pkg-$hash)"

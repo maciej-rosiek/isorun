@@ -707,6 +707,22 @@ pub fn build() -> Option<Build> {
     host::build()
 }
 
+/// How far the web page's own copy of the engine is (`native/web/engine/keep.ts`): every file of
+/// the build on the device, so it plays with no connection, or coming down. An app's engine is
+/// installed with it, so it has no copy to tell of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeptCopy {
+    Ready,
+    Downloading(u8),
+}
+
+pub fn kept_copy() -> Option<KeptCopy> {
+    #[cfg(target_arch = "wasm32")]
+    return web::kept_copy();
+    #[cfg(not(target_arch = "wasm32"))]
+    None
+}
+
 /// The character waiting in a profile's save on this device, in the lobby's words ("Kai, a level 3
 /// Minotaur Berserker of Trog"); none when there is no save, or no engine.
 pub fn save_info(profile: &str, reply: impl FnOnce(Option<String>) + Send + 'static) {
@@ -1309,6 +1325,9 @@ mod web {
         /// The save waiting in a save folder (an IndexedDB database), in the lobby's words, or null.
         #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = saveInfo)]
         fn js_save_info(dir: &str) -> Result<js_sys::Promise, JsValue>;
+        /// The device's copy of the engine: `ready`, the percent coming down, or empty.
+        #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = kept)]
+        fn js_kept() -> Result<String, JsValue>;
         #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = noteSave)]
         fn js_note_save(dir: &str, fields: &str) -> Result<(), JsValue>;
         /// Start crawl in a worker: `{control(json), keys(text), terminate(), retire()}`.
@@ -1395,6 +1414,13 @@ mod web {
             let found = wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_string());
             reply(found);
         });
+    }
+
+    pub(super) fn kept_copy() -> Option<KeptCopy> {
+        match js_kept().ok()?.as_str() {
+            "ready" => Some(KeptCopy::Ready),
+            percent => percent.parse().ok().map(KeptCopy::Downloading),
+        }
     }
 
     pub(super) fn note_save(save_dir: &str, fields: &Value) {

@@ -326,6 +326,14 @@ pub fn engine_build(version: &str) -> Option<String> {
     (!v.is_empty()).then(|| v.to_string())
 }
 
+/// The web page's copy of the engine, after the build on Play offline's row.
+pub fn kept_copy(copy: isorun_client::engine::KeptCopy) -> String {
+    match copy {
+        isorun_client::engine::KeptCopy::Ready => "ready offline".into(),
+        isorun_client::engine::KeptCopy::Downloading(percent) => format!("saving for offline play, {percent}%"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

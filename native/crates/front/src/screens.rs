@@ -101,7 +101,7 @@ impl FrontEnd {
                 let first = offered.first().map(|(g, _)| g.id.clone());
                 for (g, version) in &offered {
                     let save = self.save_of(g, version.as_deref(), Some(&who), where_.as_ref());
-                    let build = if server.offline { isorun_client::engine::install().and_then(|i| words::engine_build(&i.build.crawl_version)) } else { None };
+                    let build = if server.offline { isorun_client::engine::install().and_then(|i| offline_fine(&i.build.crawl_version)) } else { None };
                     let mut r = Row::new(
                         format!("play:{}", g.id),
                         format!("{} {}", if save.is_some() { "Continue" } else { "Play" }, g.label),
@@ -315,7 +315,7 @@ impl FrontEnd {
             None => (format!("{label} on this device"), format!("A new character in {label}, on this device. No connection needed.")),
         };
         let mut r = Row::new("play-offline", "Play offline", ">", hint, Act::PlayOffline(account, build.game_id())).sub(sub);
-        r.fine = words::engine_build(&build.crawl_version);
+        r.fine = offline_fine(&build.crawl_version);
         Some(r)
     }
 
@@ -916,3 +916,9 @@ fn hint(text: &str) -> Notice {
 
 #[allow(dead_code)]
 fn _server(_: &ServerInfo) {}
+
+/// An offline game's small print: the build, and on the web how far the page's copy of it is.
+fn offline_fine(crawl_version: &str) -> Option<String> {
+    let copy = isorun_client::engine::kept_copy().map(words::kept_copy);
+    [words::engine_build(crawl_version), copy].into_iter().flatten().reduce(|a, b| format!("{a} · {b}"))
+}
