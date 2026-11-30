@@ -671,6 +671,61 @@ pub fn shadowed(p: &Painter, pos: Pos2, galley: Arc<egui::Galley>, c: Color32, p
     p.galley_with_override_text_color(pos, galley, c);
 }
 
+/// A shape of art pixels in `rect` (square): `inside(dx, dy, r)` says whether the pixel whose
+/// centre is (dx, dy) art pixels from the middle is in a shape of radius `r`; the shape's edge
+/// pixels are outlined and its upper left is lit, its lower right shaded.
+fn pixel_shape(p: &Painter, rect: Rect, px: f32, fill: Color32, light: Color32, shade: Color32, inside: impl Fn(f32, f32, f32) -> bool) {
+    let n = (rect.width() / px).round().max(5.0) as i32;
+    let r = n as f32 / 2.0;
+    let origin = rect.center() - vec2(r, r) * px;
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = (x as f32 + 0.5 - r, y as f32 + 0.5 - r);
+            if !inside(dx, dy, r) {
+                continue;
+            }
+            let edge = !inside(dx - 1.0, dy, r) || !inside(dx + 1.0, dy, r) || !inside(dx, dy - 1.0, r) || !inside(dx, dy + 1.0, r);
+            let c = if edge {
+                OUTLINE
+            } else if !inside(dx - 2.0, dy, r) && dx < 0.0 || !inside(dx, dy - 2.0, r) && dy < 0.0 {
+                light
+            } else if !inside(dx + 2.0, dy, r) && dx > 0.0 || !inside(dx, dy + 2.0, r) && dy > 0.0 {
+                shade
+            } else {
+                fill
+            };
+            p.rect_filled(Rect::from_min_size(origin + vec2(x as f32, y as f32) * px, vec2(px, px)), 0.0, c);
+        }
+    }
+}
+
+/// A gold coin of art pixels in `rect`.
+pub fn coin(p: &Painter, rect: Rect, px: f32) {
+    pixel_shape(p, rect, px, BRASS, BRASS_BRIGHT, hex(0x6e5e3f), |dx, dy, r| dx * dx + dy * dy <= r * r);
+}
+
+/// A lozenge (a square on its point) of art pixels in `rect`, `fill` lit and shaded at its edges.
+pub fn lozenge(p: &Painter, rect: Rect, px: f32, fill: Color32, light: Color32, shade: Color32) {
+    pixel_shape(p, rect, px, fill, light, shade, |dx, dy, r| dx.abs() + dy.abs() <= r);
+}
+
+/// Paints with `paint` under what the layer drew since `at` (a `Shape::Noop` the caller added
+/// before its contents): for a panel whose size is known only once its contents are laid out.
+pub fn underlay(p: &Painter, at: egui::layers::ShapeIdx, paint: impl FnOnce(&Painter)) {
+    let layer = p.layer_id();
+    let start = p.ctx().graphics(|g| g.get(layer).map_or(0, |l| l.next_idx().0));
+    paint(p);
+    p.ctx().graphics_mut(|g| {
+        let list = g.entry(layer);
+        let end = list.next_idx().0;
+        let shapes: Vec<egui::Shape> = list.all_entries().skip(start).map(|c| c.shape.clone()).collect();
+        for i in start..end {
+            list.reset_shape(egui::layers::ShapeIdx(i));
+        }
+        list.set(at, p.clip_rect(), egui::Shape::Vec(shapes));
+    });
+}
+
 /// The pixel cursor (▶) at `at`, its tip pointing right, `px` points an art pixel.
 pub fn cursor(p: &Painter, at: Pos2, px: f32) {
     for (i, h) in [7.0f32, 5.0, 3.0, 1.0].iter().enumerate() {

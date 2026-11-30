@@ -13,7 +13,7 @@
 use crate::dock_actions::{DockAction, DockIcon};
 use crate::glyphs::{glyph_size, paint_glyph, Glyph, PadKind};
 use crate::icons::{self, Placed};
-use crate::paint::{hex, rgba, s, sa, BoxCache, BoxStyle, Layer, RadialSize, C};
+use crate::paint::{hex, rgba, BoxCache, C};
 use crate::quick_slots::{QuickSlot, SlotRef, SLOT_COUNT};
 use crate::style::{self, Face, TextStyle, BETTER, BRONZE, BRONZE_BRIGHT, BRONZE_DIM, GOLD_BRIGHT, INK, INK_DIM, IRON_DEEP, WORSE};
 use crate::tooltip::{keycaps_width, layout_card, paint_keycaps, CardKind, KeyHint, KeycapSize, Tip};
@@ -1048,44 +1048,19 @@ fn chip_rects(ctx: &egui::Context, statuses: &[StatusEntry], u: f32, foot_left: 
     out
 }
 
-/// A square turned 45 degrees about `centre`, `half` its half-diagonal: a gradient from its top
-/// corner to its bottom one, a border, and an outer ring.
-fn diamond(painter: &Painter, centre: Pos2, half: f32, top: C, bottom: C, border: C, ring: Option<C>) {
-    if let Some(r) = ring {
-        let h = half + 1.4;
-        painter.add(egui::Shape::convex_polygon(
-            vec![centre + egui::vec2(0.0, -h), centre + egui::vec2(h, 0.0), centre + egui::vec2(0.0, h), centre + egui::vec2(-h, 0.0)],
-            r.to_color32(),
-            egui::Stroke::NONE,
-        ));
-    }
-    let mut mesh = egui::Mesh::default();
-    let mid = top.mix(bottom, 0.5).to_color32();
-    mesh.colored_vertex(centre + egui::vec2(0.0, -half), top.to_color32());
-    mesh.colored_vertex(centre + egui::vec2(half, 0.0), mid);
-    mesh.colored_vertex(centre + egui::vec2(0.0, half), bottom.to_color32());
-    mesh.colored_vertex(centre + egui::vec2(-half, 0.0), mid);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(egui::Shape::mesh(mesh));
-    let pts = vec![centre + egui::vec2(0.0, -half), centre + egui::vec2(half, 0.0), centre + egui::vec2(0.0, half), centre + egui::vec2(-half, 0.0)];
-    painter.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.0, border.to_color32())));
+/// A square turned 45 degrees about `centre`, `half` its half-diagonal, in art pixels
+/// (isorun_ui::crypt::lozenge): the middle of `top` and `bottom`, lit with `border` at its upper
+/// edges and shaded with `bottom` at its lower ones, in an outline.
+fn diamond(painter: &Painter, centre: Pos2, half: f32, top: C, bottom: C, border: C, _ring: Option<C>) {
+    let px = isorun_ui::crypt::art_px(painter.ctx(), (half / 8.0).max(0.5)) * 0.5;
+    let rect = Rect::from_center_size(centre, Vec2::splat(2.0 * half));
+    isorun_ui::crypt::lozenge(painter, rect, px, top.mix(bottom, 0.5).to_color32(), border.to_color32(), bottom.to_color32());
 }
 
-/// `.coin`
+/// `.coin`: a gold coin of art pixels.
 fn coin_at(p: &mut Painted, at: Pos2, size: f32) {
-    let r = Rect::from_min_size(at, Vec2::splat(size));
-    p.painter.circle_filled(r.center(), size / 2.0 + 1.0, hex(0x3b2804).to_color32());
-    p.boxes.paint_box(
-        &p.painter,
-        "coin",
-        r,
-        &BoxStyle {
-            layers: vec![Layer::Radial(RadialSize::CircleFarthest, (0.35, 0.35), vec![sa(hex(0xfff2b0)), s(hex(0xe0aa2c), 0.55), sa(hex(0x7b5208))])],
-            ..Default::default()
-        }
-        .round(size / 2.0),
-    );
+    let px = isorun_ui::crypt::art_px(p.painter.ctx(), (size / 16.0).max(0.5)) * 0.5;
+    isorun_ui::crypt::coin(&p.painter, Rect::from_min_size(at, Vec2::splat(size)), px);
 }
 
 /// One art pixel of the Crypt look at the dock's unit.

@@ -9,9 +9,9 @@ use crate::gear::{
 use crate::glyphs::{Glyph, PadKind};
 use crate::icons::{self, Placed};
 use crate::item_compare::{compare_stats, item_name_parts, property_tone};
-use crate::paint::{hex, inset, outer, rgba, s, sa, Border, BoxCache, BoxStyle, Layer, RadialSize, C, TRANSPARENT};
+use crate::paint::{hex, inset, rgba, Border, BoxCache, BoxStyle, Layer, C};
 use crate::quick_slots::item_tiles;
-use crate::style::{self, Face, TextStyle, DANGER, GOLD, GOLD_BRIGHT, INK, INK_DIM, TRIM};
+use crate::style::{self, Face, TextStyle, DANGER, GOLD, GOLD_BRIGHT, INK, INK_DIM};
 use crate::tooltip::{keycaps_width, layout_card, paint_keycaps, CardKind, KeyHint, KeycapSize, Tip, TipTag};
 use crate::{Action, KeyStep};
 use egui::{Color32, Painter, Pos2, Rect, Sense, Vec2};
@@ -798,15 +798,8 @@ impl Screen {
         // the doll: the figure in the middle, the places around it
         let dl = paper.min + egui::vec2(15.0 * u, 15.0 * u);
         let fig = Rect::from_min_size(dl + egui::vec2(place + 8.0 * u, 0.0), egui::vec2(place * 2.4, 5.0 * place + 4.0 * 8.0 * u));
-        boxes.paint_box(
-            &painter,
-            "inv-figure",
-            fig,
-            &BoxStyle {
-                layers: vec![Layer::Radial(RadialSize::Ellipse(0.45, 0.4), (0.5, 0.55), vec![sa(rgba(216, 180, 95, 0.14)), s(TRANSPARENT, 0.7)])],
-                ..Default::default()
-            },
-        );
+        // the figure stands in a recessed well (isorun_ui::crypt)
+        isorun_ui::crypt::well(&painter, fig, isorun_ui::crypt::art_px(painter.ctx(), u.max(0.75)) * 0.5);
         self.paint_figure(&painter, tiles, data.me, Rect::from_center_size(fig.center(), Vec2::splat(192.0 * u)), u, true);
         for p in DOLL_PLACES {
             let (c, r) = place_at(p);
@@ -1037,19 +1030,8 @@ impl Screen {
         let rect = self.menu_rect(&ctx, host, u)?;
         let m = self.menu.as_mut()?;
         let (_, rows) = menu_layout(&ctx, m, u);
-        boxes.paint_box(
-            painter,
-            &format!("inv-menu:{}x{}", rect.width() as i32, rect.height() as i32),
-            rect,
-            &BoxStyle {
-                layers: vec![Layer::Linear(180.0, vec![sa(hex(0x1d1915)), sa(hex(0x0b0908))])],
-                radius: [4.0 * u; 4],
-                border: Border::all(1.0, style::BRONZE),
-                insets: vec![inset(0.0, 0.0, 0.0, 1.0, hex(0x000000))],
-                outers: vec![outer(0.0, 10.0 * u, 30.0 * u, 0.0, rgba(0, 0, 0, 0.9))],
-                ..Default::default()
-            },
-        );
+        let px = isorun_ui::crypt::art_px(&ctx, u.max(0.75)) * 0.5;
+        isorun_ui::crypt::slab(painter, rect, px);
         let title = TextStyle::new(Face::Caps700, 14.0 * u, colour(m.item.col())).line(1.2).galley(&ctx, &clean_title(&m.item), Some(320.0 * u));
         let mut y = rect.top() + 1.0 + 6.0 * u;
         let inner_l = rect.left() + 1.0 + 6.0 * u;
@@ -1057,7 +1039,7 @@ impl Screen {
         let th = title.size().y;
         painter.galley(egui::pos2(inner_l + 10.0 * u, y + 6.0 * u), title, Color32::WHITE);
         y += 6.0 * u + th + 8.0 * u;
-        painter.rect_filled(Rect::from_min_size(egui::pos2(inner_l, y), egui::vec2(inner_w, 1.0)), 0.0, hex(0x3a2d16).to_color32());
+        painter.rect_filled(Rect::from_min_size(egui::pos2(inner_l, y), egui::vec2(inner_w, px)), 0.0, isorun_ui::crypt::colour::OUTLINE);
         y += 1.0 + 4.0 * u;
         let mut picked = None;
         for (i, (g, keys)) in rows.into_iter().enumerate() {
@@ -1068,7 +1050,10 @@ impl Screen {
                 m.focus = i;
             }
             if m.focus == i {
-                crate::paint::gradient_rect(painter, r, false, &[(0.0, rgba(216, 180, 95, 0.3)), (1.0, rgba(216, 180, 95, 0.06))]);
+                // the selection: a dark wash, a brass tint and a brass ring
+                painter.rect_filled(r, 0.0, rgba(0, 0, 0, 0.35).to_color32());
+                painter.rect_filled(r, 0.0, rgba(168, 148, 108, 0.12).to_color32());
+                isorun_ui::crypt::ring(painter, r, px, isorun_ui::crypt::colour::BRASS);
             }
             let c = if i == 0 { GOLD_BRIGHT } else { hex(0xd9ccb0) };
             painter.galley_with_override_text_color(egui::pos2(r.left() + 10.0 * u, r.center().y - g.size().y / 2.0), g, c.to_color32());
@@ -1258,20 +1243,11 @@ impl Screen {
         let mut y = bodyp.y - self.scroll + 18.0 * u;
         // the figure in its ring
         let fig = Rect::from_min_size(egui::pos2(left, y + (head_h - fig_size) / 2.0), Vec2::splat(fig_size));
-        painter.circle_filled(fig.center(), fig_size / 2.0 + 4.0 * u, TRIM.to_color32());
-        painter.circle_filled(fig.center(), fig_size / 2.0 + 3.0 * u, hex(0x120e08).to_color32());
-        boxes.paint_box(
-            &painter,
-            &format!("char-figure:{}", fig_size as i32),
-            fig,
-            &BoxStyle {
-                layers: vec![Layer::Radial(RadialSize::CircleFarthest, (0.5, 0.55), vec![sa(rgba(216, 180, 95, 0.2)), s(rgba(0, 0, 0, 0.5), 0.7)])],
-                border: Border::all(1.0, hex(0x4b3b1d)),
-                insets: vec![inset(0.0, 0.0, 20.0, 0.0, hex(0x000000))],
-                ..Default::default()
-            }
-            .round(fig_size / 2.0),
-        );
+        // the figure in a recessed well, ringed in brass (isorun_ui::crypt)
+        let px = isorun_ui::crypt::art_px(&ctx, u.max(0.75)) * 0.5;
+        isorun_ui::crypt::well(&painter, fig, px);
+        isorun_ui::crypt::ring(&painter, fig.expand(2.0 * px), px, isorun_ui::crypt::colour::BRASS);
+        isorun_ui::crypt::ring(&painter, fig.expand(3.0 * px), px, isorun_ui::crypt::colour::OUTLINE);
         self.paint_figure(&painter, tiles, data.me, Rect::from_center_size(fig.center(), Vec2::splat(fig_size * 160.0 / 180.0)), u, false);
         let nx = fig.right() + 22.0 * u;
         let mut ny = fig.center().y - name_lines_h / 2.0;
@@ -1302,15 +1278,7 @@ impl Screen {
         ny += gh + 8.0 * u;
         let track_w = (240.0 * u).min(name_w - xpg.size().x - 10.0 * u).max(60.0 * u);
         let track = Rect::from_min_size(egui::pos2(nx, ny + (body * LINE * 0.9 - 9.0 * u) / 2.0), egui::vec2(track_w, 9.0 * u));
-        painter.rect_filled(track, 4.0 * u, hex(0x090705).to_color32());
-        let fill = Rect::from_min_size(
-            track.min + egui::vec2(1.0, 1.0),
-            egui::vec2((track.width() - 2.0) * (p.progress.clamp(0, 100) as f32 / 100.0), track.height() - 2.0),
-        );
-        if fill.width() > 0.0 {
-            crate::paint::gradient_rect(&painter, fill, true, &[(0.0, hex(0xf1d58e)), (0.6, hex(0xc08d34)), (1.0, hex(0x8a611c))]);
-        }
-        painter.rect_stroke(track, 4.0 * u, egui::Stroke::new(1.0, hex(0x3e301a).to_color32()), egui::StrokeKind::Inside);
+        isorun_ui::crypt::bar(&painter, track, isorun_ui::crypt::Fill::Xp, p.progress.clamp(0, 100) as f32 / 100.0, px, None);
         painter.galley(egui::pos2(track.right() + 10.0 * u, track.center().y - xpg.size().y / 2.0), xpg, Color32::WHITE);
         y += head_h + 14.0 * u;
         // the blocks
@@ -1405,17 +1373,8 @@ impl Screen {
                 let seen = br.intersect(view);
                 let resp = ui.interact(if seen.is_positive() { seen } else { Rect::NOTHING }, ui.scope_id().with(("char-cmd", k)), Sense::click());
                 let hot = resp.hovered() || self.focus.as_deref() == Some(id.as_str());
-                boxes.paint_box(
-                    &painter,
-                    &format!("char-command:{hot}"),
-                    br,
-                    &BoxStyle {
-                        layers: vec![Layer::Linear(180.0, vec![sa(hex(0x2c241b)), sa(hex(0x130f0b))])],
-                        radius: [4.0 * u; 4],
-                        border: Border::all(1.0, if hot { GOLD_BRIGHT } else { hex(0x5a4724) }),
-                        ..Default::default()
-                    },
-                );
+                let look = if hot { isorun_ui::crypt::Button::Hover } else { isorun_ui::crypt::Button::Normal };
+                isorun_ui::crypt::button(&painter, br, look, isorun_ui::crypt::art_px(&ctx, u.max(0.75)) * 0.5, ctx.input(|i| i.time));
                 let tile = Rect::from_min_size(egui::pos2(br.left() + 1.0 + 6.0 * u, br.center().y - 16.0 * u), Vec2::splat(32.0 * u));
                 if let Some(id) = icons::named(tiles, c.tile) {
                     let placed = tiles.rect(id).map(|rect| vec![Placed { rect, ox: 0.0, oy: 0.0 }]).unwrap_or_default();
@@ -1481,19 +1440,10 @@ fn beside(host: Rect, anchor: Rect, size: Vec2, gap: f32) -> Pos2 {
     egui::pos2(left, top)
 }
 
-fn paint_coin(painter: &Painter, boxes: &mut BoxCache, at: Pos2, size: f32) {
-    let r = Rect::from_min_size(at, Vec2::splat(size));
-    painter.circle_filled(r.center(), size / 2.0 + 1.0, hex(0x3b2804).to_color32());
-    boxes.paint_box(
-        painter,
-        "coin",
-        r,
-        &BoxStyle {
-            layers: vec![Layer::Radial(RadialSize::CircleFarthest, (0.35, 0.35), vec![sa(hex(0xfff2b0)), s(hex(0xe0aa2c), 0.55), sa(hex(0x7b5208))])],
-            ..Default::default()
-        }
-        .round(size / 2.0),
-    );
+/// A gold coin of art pixels (isorun_ui::crypt::coin).
+fn paint_coin(painter: &Painter, _boxes: &mut BoxCache, at: Pos2, size: f32) {
+    let px = isorun_ui::crypt::art_px(painter.ctx(), (size / 16.0).max(0.5)) * 0.5;
+    isorun_ui::crypt::coin(painter, Rect::from_min_size(at, Vec2::splat(size)), px);
 }
 
 #[cfg(test)]

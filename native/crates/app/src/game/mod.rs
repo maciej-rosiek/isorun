@@ -1836,13 +1836,12 @@ impl GameScreen {
             let resp = egui::Area::new(egui::Id::unique(("isorun-touch-corner", i))).order(egui::Order::Middle).fixed_pos(r.min).show(&ctx, |ui| {
                 let (r, resp) = ui.allocate_exact_size(r.size(), egui::Sense::click());
                 let p = ui.painter();
-                // radial-gradient(circle at 50% 30%, rgba(40, 36, 31, 0.92), rgba(10, 9, 8, 0.92) 80%), a bronze rim, a soft drop shadow
-                p.circle_filled(r.center() + egui::vec2(0.0, 2.0), 22.0, egui::Color32::from_black_alpha(90));
-                p.circle_filled(r.center(), 20.0, egui::Color32::from_rgba_unmultiplied(10, 9, 8, 235));
-                p.circle_filled(r.center() - egui::vec2(0.0, 4.0), 13.0, egui::Color32::from_rgba_unmultiplied(40, 36, 31, 120));
-                p.circle_stroke(r.center(), 20.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(0x6b, 0x55, 0x38)));
+                // a stone button of the Crypt look (isorun_ui::crypt), its icon in bone
+                let px = isorun_ui::crypt::art_px(&ctx, 1.0) * 0.5;
+                let look = if resp.is_pointer_button_down_on() { isorun_ui::crypt::Button::Selected } else { isorun_ui::crypt::Button::Normal };
+                isorun_ui::crypt::button(p, r, look, px, ui.input(|i| i.time));
                 let c = r.center();
-                let bronze = egui::Stroke::new(1.8, egui::Color32::from_rgb(0xd8, 0xa8, 0x5a));
+                let bronze = egui::Stroke::new(2.0, isorun_ui::crypt::colour::BONE);
                 if kind == "full" {
                     // FULLSCREEN_ICON: the four corners
                     for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

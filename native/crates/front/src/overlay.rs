@@ -374,7 +374,7 @@ impl GameMenus {
         let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::NULL.with("game-menus"));
         let painter = ctx.layer_painter(layer);
         // the pause menu takes the screen: the world dims behind it
-        radial(&painter, screen, screen.center(), &[(0.0, rgba(3, 2, 6, 0.5)), (1.0, rgba(3, 2, 6, 0.86))]);
+        painter.rect_filled(screen, 0.0, rgba(5, 5, 6, 0.75));
         let row_h = size * 1.17 + 0.44 * size;
         let value_w = if matches!(page, Page::Group(_)) { 10.0 * size + 4.0 * size } else { 0.0 };
         let label_w = items.iter().map(|i| galley(ctx, &i.label, &Style::new(size, face.clone(), C7), f32::INFINITY).size().x).fold(0.0, f32::max);

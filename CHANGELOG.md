@@ -5,6 +5,7 @@ Notable changes to Isorun, newest first.
 ## 0.1.6 — 2026-10-22
 
 - A new look: the windows, the dock, the menus and character creation are pixel art in a darker key, iron frames over brick with skull nameplates, stone buttons, bone key caps, brass for what is selected and oxblood for the one thing to do now; the text is in a pixel font, and Settings › Interface › Pixel font makes it blockier still.
+- The level-up banner, the classic HUD, the Find screen, the inspect card, the touch bar, the tap menu and the on-screen keyboard take the new look too: iron frames, stone buttons and pixel coins in place of glows and gradients.
 - Good items on the floor no longer stand in a column of light that hid them: they glow softly on the floor and a thin band of their colour traces their outline, orange for a random artefact, gold for a named one.
 - Once crawl says the level is explored, the dock's main action becomes the way down: travel to the stairs down, in Explore's place, until a door opens onto new ground or a new item turns up.
 - At low health the edges of the view swell red with each blow that leaves you under a third of your hit points, then fade: crawl's red warning flash, which the isometric view did not show.

@@ -529,7 +529,7 @@ impl ClientMenu {
         let painter = ctx.layer_painter(layer);
         // the pause menu takes the screen: the world dims behind it
         if matches!(self.kind, Kind::System { .. }) {
-            isorun_front::paint::radial(&painter, screen, screen.center(), &[(0.0, rgba(3, 2, 6, 0.5)), (1.0, rgba(3, 2, 6, 0.86))]);
+            painter.rect_filled(screen, 0.0, rgba(5, 5, 6, 0.75));
         }
         paint_panel(&painter, rect, &PanelLook::dock_popup());
         let mut out = None;

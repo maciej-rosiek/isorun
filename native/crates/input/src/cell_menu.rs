@@ -117,10 +117,8 @@ pub fn hud_unit(screen: egui::Vec2, ui_scale: f32) -> f32 {
     ui_scale * (screen.y / 1080.0).min(screen.x / 1700.0).clamp(0.75, 1.6)
 }
 
-const TRIM: egui::Color32 = egui::Color32::from_rgb(0xb8, 0x91, 0x3f);
-const TRIM_DARK: egui::Color32 = egui::Color32::from_rgb(0x4a, 0x38, 0x15);
-const ROW_INK: egui::Color32 = egui::Color32::from_rgb(0xd9, 0xcc, 0xb0);
-const GOLD_BRIGHT: egui::Color32 = egui::Color32::from_rgb(0xf3, 0xd9, 0x8a);
+const ROW_INK: egui::Color32 = isorun_ui::crypt::colour::BONE;
+const GOLD_BRIGHT: egui::Color32 = isorun_ui::crypt::colour::BRASS_BRIGHT;
 
 /// scene `WOUND_COLOURS` and hud.ts `WOUND_FILL`: the bar's fill and its gradient.
 fn wound_bar(w: WoundLevel) -> (f32, egui::Color32, egui::Color32) {
@@ -133,18 +131,6 @@ fn wound_bar(w: WoundLevel) -> (f32, egui::Color32, egui::Color32) {
         WoundLevel::SeverelyDamaged => (0.3, C::from_rgb(0xe0, 0x50, 0x01), C::from_rgb(0x93, 0x3d, 0x01)),
         WoundLevel::AlmostDead => (0.1, C::from_rgb(0xdd, 0x0e, 0x00), C::from_rgb(0x9f, 0x00, 0x00)),
     }
-}
-
-/// A rectangle filled with a top-to-bottom gradient (egui paints gradients as a mesh of vertex colours).
-pub fn vertical_gradient(painter: &egui::Painter, rect: egui::Rect, top: egui::Color32, bottom: egui::Color32) {
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// The cell menu on the screen: the cell's details (as the inspect card shows them) over its
@@ -205,7 +191,7 @@ impl CellMenu {
             let max_w = (360.0 * hu).min(screen.width() - 16.0);
             ui.set_min_width(min_w);
             ui.set_max_width(max_w);
-            // the panel behind: the gradient, the trim and the shadow, drawn under what follows
+            // a place for the panel, painted under what follows once its size is known
             let bg = ui.painter().add(egui::Shape::Noop);
             let frame = egui::Frame::new().inner_margin(pad).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
@@ -223,34 +209,31 @@ impl CellMenu {
                                         egui::vec2(ui.available_width().max(min_w - 2.0 * pad - 20.0 * hu), 8.0 * hu),
                                         egui::Sense::hover(),
                                     );
+                                    // a recessed well, filled flat in the wound's colour with a lit top row
                                     let p = ui.painter();
-                                    p.rect_filled(rect, 2.0 * hu, egui::Color32::BLACK);
+                                    let px = isorun_ui::crypt::art_px(ui.ctx(), hu.max(0.75)) * 0.5;
+                                    isorun_ui::crypt::well(p, rect, px);
                                     let (fill, top, bottom) = wound_bar(w);
-                                    let bar = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fill, rect.height())).shrink(1.0);
-                                    vertical_gradient(p, bar, top, bottom);
-                                    p.rect_stroke(rect, 2.0 * hu, egui::Stroke::new(1.0, TRIM_DARK), egui::StrokeKind::Inside);
+                                    let bar = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fill, rect.height())).shrink(px);
+                                    p.rect_filled(bar, 0.0, bottom);
+                                    p.rect_filled(egui::Rect::from_min_size(bar.min, egui::vec2(bar.width(), px)), 0.0, top);
                                     ui.add_space(5.0 * hu);
                                 }
                             }
                         });
                     let r = ui.min_rect();
-                    ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1.0, egui::Color32::from_rgb(0x3a, 0x2d, 0x16)));
+                    ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1.0, isorun_ui::crypt::colour::OUTLINE));
                     ui.add_space(4.0 * hu);
                 }
                 for (i, row) in self.rows.iter().enumerate() {
                     let h = 44.0f32.max(30.0 * hu);
                     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(min_w - 2.0 * pad), h), egui::Sense::click());
                     if resp.is_pointer_button_down_on() || resp.hovered() {
-                        let mut mesh = egui::Mesh::default();
-                        let a = egui::Color32::from_rgba_unmultiplied(216, 180, 95, 77);
-                        let b = egui::Color32::from_rgba_unmultiplied(216, 180, 95, 15);
-                        mesh.colored_vertex(rect.left_top(), a);
-                        mesh.colored_vertex(rect.right_top(), b);
-                        mesh.colored_vertex(rect.right_bottom(), b);
-                        mesh.colored_vertex(rect.left_bottom(), a);
-                        mesh.add_triangle(0, 1, 2);
-                        mesh.add_triangle(0, 2, 3);
-                        ui.painter().add(egui::Shape::mesh(mesh));
+                        // the selection: a dark wash, a brass tint and a brass ring
+                        let p = ui.painter();
+                        p.rect_filled(rect, 0.0, egui::Color32::from_black_alpha(90));
+                        p.rect_filled(rect, 0.0, egui::Color32::from_rgba_unmultiplied(168, 148, 108, 31));
+                        isorun_ui::crypt::ring(p, rect, isorun_ui::crypt::art_px(ui.ctx(), hu.max(0.75)) * 0.5, isorun_ui::crypt::colour::BRASS);
                     }
                     let colour = if i == 0 { GOLD_BRIGHT } else { ROW_INK };
                     let font = egui::FontId::new(15.0f32.max(15.0 * hu), caps.clone());
@@ -261,30 +244,9 @@ impl CellMenu {
                 }
             });
             let rect = frame.response.rect;
-            let mut shapes = vec![egui::Shape::Noop];
-            // box-shadow: 0 10hu 30hu rgba(0,0,0,0.9)
-            shapes.push(egui::Shape::from(
-                egui::epaint::Shadow {
-                    offset: [0, (10.0 * hu) as i8],
-                    blur: (30.0 * hu).min(255.0) as u8,
-                    spread: 0,
-                    color: egui::Color32::from_black_alpha(230),
-                }
-                .as_shape(rect, 4.0 * hu),
-            ));
-            let mut mesh = egui::Mesh::default();
-            let top = egui::Color32::from_rgba_unmultiplied(29, 25, 21, 247);
-            let bottom = egui::Color32::from_rgba_unmultiplied(11, 9, 8, 247);
-            mesh.colored_vertex(rect.left_top(), top);
-            mesh.colored_vertex(rect.right_top(), top);
-            mesh.colored_vertex(rect.right_bottom(), bottom);
-            mesh.colored_vertex(rect.left_bottom(), bottom);
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(0, 2, 3);
-            shapes.push(egui::Shape::mesh(mesh));
-            shapes.push(egui::Shape::rect_stroke(rect.shrink(1.0), 4.0 * hu, egui::Stroke::new(1.0, egui::Color32::BLACK), egui::StrokeKind::Inside));
-            shapes.push(egui::Shape::rect_stroke(rect, 4.0 * hu, egui::Stroke::new(1.0, TRIM), egui::StrokeKind::Inside));
-            ui.painter().set(bg, egui::Shape::Vec(shapes));
+            // the panel behind: a slab of the Crypt look (isorun_ui::crypt), under the contents
+            let px = isorun_ui::crypt::art_px(ui.ctx(), hu.max(0.75)) * 0.5;
+            isorun_ui::crypt::underlay(ui.painter(), bg, |p| isorun_ui::crypt::slab(p, rect, px));
             rect
         });
         CellMenuResponse { picked, rect: inner.inner }

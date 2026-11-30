@@ -399,7 +399,7 @@ pub fn rows() -> Vec<SettingRow> {
             Some("contextual") => "Contextual only".into(),
             _ => "Off".into(),
         }),
-        row("Interface", "HUD", "hud", strs(&["dock", "classic"]), "Dock: health and magic orbs, quick slots and a button for every screen along the foot of the screen, all usable with the mouse and the pad. Classic: the WebTiles panes, as the official client lays them out.", |v| if v.as_str() == Some("dock") { "Dock".into() } else { "Classic".into() }),
+        row("Interface", "HUD", "hud", strs(&["dock", "classic"]), "Dock: health and magic bars, quick slots and a button for every screen along the foot of the screen, all usable with the mouse and the pad. Classic: the WebTiles panes, as the official client lays them out.", |v| if v.as_str() == Some("dock") { "Dock".into() } else { "Classic".into() }),
         row("Interface", "UI scale", "uiScale", nums(&[1.0, 1.15, 1.3, 1.5, 0.85]), "The size of the HUD, menus and messages.", |v| format!("{}%", (v.as_f64().unwrap_or(1.0) * 100.0).round())),
         row("Interface", "Minimap", "minimap", strs(&["auto", "on", "off"]), "The small map of the level around you in the corner. Auto hides it on a small screen (a phone's), where it covers the view, and shows it on a bigger one. The level map (X) is there either way.", |v| match v.as_str() {
             Some("on") => "On".into(),

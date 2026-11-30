@@ -8,6 +8,7 @@ use crate::frame::Screen;
 use crate::prompt::PromptOption;
 use crate::rich::{self, TextStyle};
 use egui::{Color32, FontFamily, FontId, Pos2, Rect, Vec2};
+use isorun_ui::crypt;
 use isorun_ui::tiles::TileIcons;
 use isorun_ui::widgets::{self, rgba, KeycapLook};
 use isorun_webtiles::{cm, formatted_string_to_text, GameMessage, PlayerState};
@@ -31,9 +32,9 @@ struct Stat {
 }
 
 const STATS: [Stat; 3] = [
-    Stat { key: StatKey::Str, hotkey: "S", name: "Strength", effect: "Melee damage, and less armour encumbrance", icon: "FIGHTING_ON", accent: (255, 120, 90) },
-    Stat { key: StatKey::Int, hotkey: "I", name: "Intelligence", effect: "Spell power and casting success", icon: "SPELLCASTING_ON", accent: (120, 170, 255) },
-    Stat { key: StatKey::Dex, hotkey: "D", name: "Dexterity", effect: "Accuracy, evasion and stealth", icon: "DODGING_ON", accent: (130, 220, 140) },
+    Stat { key: StatKey::Str, hotkey: "S", name: "Strength", effect: "Melee damage, and less armour encumbrance", icon: "FIGHTING_ON", accent: (217, 106, 88) },
+    Stat { key: StatKey::Int, hotkey: "I", name: "Intelligence", effect: "Spell power and casting success", icon: "SPELLCASTING_ON", accent: (124, 152, 214) },
+    Stat { key: StatKey::Dex, hotkey: "D", name: "Dexterity", effect: "Accuracy, evasion and stealth", icon: "DODGING_ON", accent: (139, 172, 110) },
 ];
 
 static REACHED_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^You have reached level (\d+)").unwrap());
@@ -388,15 +389,9 @@ impl LevelUp {
             .fixed_pos(screen.rect.min)
             .interactable(false)
             .show(ctx, |ui| {
-                let p = ui.painter();
-                let stops = if choosing.is_some() {
-                    vec![(0.0, rgba(4, 3, 2, 0.75)), (0.75, rgba(4, 3, 2, 0.45)), (1.0, rgba(4, 3, 2, 0.45))]
-                } else {
-                    vec![(0.0, rgba(4, 3, 2, 0.6)), (0.6, rgba(4, 3, 2, 0.0))]
-                };
-                let stops: Vec<_> = stops.into_iter().map(|(t, c)| (t, alpha(c))).collect();
-                let tex = widgets::radial_gradient(ui.ctx(), (0.5, 0.45), screen.w() / screen.h(), &stops);
-                widgets::paint_texture(p, screen.rect, 0.0, tex);
+                // the view darkened flat behind the window (the Crypt look has no vignettes)
+                let dim = if choosing.is_some() { 0.7 } else { 0.45 };
+                ui.painter().rect_filled(screen.rect, 0.0, alpha(rgba(5, 5, 6, dim)));
             });
         ctx.move_to_top(backdrop.response.layer_id);
         // a click anywhere off the panel answers it
@@ -404,40 +399,24 @@ impl LevelUp {
             outside = !panel.contains(pos);
         }
         crate::frame::layer(ctx, egui::Id::unique("isorun-level-up"), panel, |ui, resp| {
-            let p = ui.painter().clone();
+            let mut p = ui.painter().clone();
+            p.multiply_opacity(fade);
+            let px = crypt::art_px(ui.ctx(), rem / 16.0);
+            // the Crypt window: brick in the iron frame, drawn around the panel
+            crypt::window_around(&p, panel, px);
             let cx = panel.center().x;
             let mut y = panel.top() + pad.0;
-            // the rays and the glow behind the number
-            let glow_c = Pos2::new(cx, panel.top() + 4.6 * rem);
-            let glow = widgets::radial_gradient(
-                ui.ctx(),
-                (0.5, 0.5),
-                26.0 / 14.0,
-                &[(0.0, alpha(rgba(255, 205, 110, 0.55 * 0.6))), (0.45, alpha(rgba(255, 170, 60, 0.18 * 0.6))), (0.7, Color32::TRANSPARENT)],
-            );
-            widgets::paint_texture(&p, Rect::from_center_size(glow_c, Vec2::new(26.0 * rem, 14.0 * rem)), 0.0, glow);
-            rays(&p, glow_c, 23.0 * rem, ((now - b_opened(&self.open)) as f32).min(2.6), fade);
-            p.galley(Pos2::new(cx - kicker.size().x / 2.0 + 0.3 * 0.95 * rem, y), kicker.clone(), alpha(rgba(243, 214, 140, 1.0)));
+            crypt::shadowed(&p, Pos2::new(cx - kicker.size().x / 2.0 + 0.3 * 0.95 * rem, y), kicker.clone(), crypt::colour::BRASS, px);
             y += kicker.size().y;
-            gradient_text(&p, &level_g, Pos2::new(cx - level_g.size().x / 2.0, y - level_g.size().y * 0.09), fade);
+            // the number in bone, a hard shadow under it, no gilding
+            let at = Pos2::new(cx - level_g.size().x / 2.0, y - level_g.size().y * 0.09);
+            p.galley_with_override_text_color(at + Vec2::splat(2.0 * px), level_g.clone(), crypt::colour::OUTLINE);
+            p.galley_with_override_text_color(at, level_g.clone(), crypt::colour::BONE_BRIGHT);
             y += level_g.size().y * 0.82 + 0.5 * rem;
-            // the rule fades in and out at its ends, with a glow (`box-shadow: 0 0 10px`)
-            let rule_r = Rect::from_center_size(Pos2::new(cx, y + 1.0), Vec2::new(22.0 * rem, 2.0));
-            p.add(
-                egui::epaint::Shadow { offset: [0, 0], blur: 10, spread: 0, color: rgba(255, 200, 100, 0.35 * fade) }
-                    .as_shape(rule_r.shrink2(Vec2::new(4.0 * rem, 0.0)), egui::CornerRadius::ZERO),
-            );
-            widgets::hgradient(
-                &p,
-                rule_r,
-                &[
-                    (0.0, Color32::TRANSPARENT),
-                    (0.3, alpha(rgba(243, 214, 140, 1.0))),
-                    (0.5, alpha(widgets::hex(0xfff3cf))),
-                    (0.7, alpha(rgba(243, 214, 140, 1.0))),
-                    (1.0, Color32::TRANSPARENT),
-                ],
-            );
+            // the rule: a brass line on a dark one, square at the ends
+            let rule_r = Rect::from_center_size(Pos2::new(cx, y + 1.0), Vec2::new(22.0 * rem, px));
+            p.rect_filled(rule_r.translate(Vec2::new(0.0, px)), 0.0, crypt::colour::OUTLINE);
+            p.rect_filled(rule_r, 0.0, crypt::colour::BRASS);
             y += 2.0 + 0.9 * rem;
             // the gains, chips side by side
             for (row_i, row) in chip_rows.iter().enumerate() {
@@ -446,14 +425,15 @@ impl LevelUp {
                 let ry = y + row_i as f32 * (chip_h + 0.4 * rem);
                 for (g, tone) in row.iter().map(|&i| &gain_gs[i]) {
                     let r = Rect::from_min_size(Pos2::new(x, ry), Vec2::new(g.size().x + 1.5 * rem + 2.0, g.size().y + 0.5 * rem + 2.0));
-                    let border = match *tone {
-                        "hp" => rgba(255, 110, 90, 0.45),
-                        "mp" => rgba(110, 160, 255, 0.45),
-                        _ => rgba(243, 214, 140, 0.35),
+                    // a recessed well with a square of the gain's colour at its left
+                    let gem = match *tone {
+                        "hp" => crypt::colour::BLOOD,
+                        "mp" => crypt::colour::MANA,
+                        _ => crypt::colour::BRASS,
                     };
-                    p.rect_filled(r, r.height() / 2.0, alpha(rgba(12, 10, 8, 0.82)));
-                    p.rect_stroke(r, r.height() / 2.0, egui::Stroke::new(1.0, alpha(border)), egui::StrokeKind::Inside);
-                    p.galley(r.center() - g.size() / 2.0, g.clone(), Color32::WHITE);
+                    crypt::well(&p, r, px);
+                    p.rect_filled(Rect::from_min_size(r.min + Vec2::splat(px), Vec2::new(2.0 * px, r.height() - 2.0 * px)), 0.0, gem);
+                    crypt::shadowed(&p, r.center() - g.size() / 2.0, g.clone(), Color32::WHITE, px);
                     x = r.right() + 0.6 * rem;
                 }
             }
@@ -469,7 +449,7 @@ impl LevelUp {
                     let focused = lit == Some(id.as_str());
                     let r = Rect::from_min_size(Pos2::new(x, y - if focused { 6.0 } else { 0.0 }), Vec2::new(card_w, card_h));
                     let resp = ui.interact(r, egui::Id::unique(("isorun-stat", s.hotkey)), egui::Sense::click());
-                    stat_card(ui, r, s, self.current.map_or(0, |c| c.stat(s.key)), self.gain(), focused, resp.hovered(), *pad_kind, icons, rem);
+                    stat_card(ui, &p, r, s, self.current.map_or(0, |c| c.stat(s.key)), self.gain(), focused, resp.hovered(), *pad_kind, icons, rem);
                     if resp.clicked() {
                         clicked = Some(o.hotkey.clone());
                     }
@@ -523,10 +503,6 @@ impl LevelUp {
     }
 }
 
-fn b_opened(b: &Option<Banner>) -> f64 {
-    b.as_ref().map_or(0.0, |b| b.opened)
-}
-
 /// Text laid out with letter spacing (CSS `letter-spacing`), as one galley.
 fn spaced(ctx: &egui::Context, text: &str, font: FontId, spacing: f32, colour: Color32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
@@ -536,109 +512,42 @@ fn spaced(ctx: &egui::Context, text: &str, font: FontId, spacing: f32, colour: C
     ctx.fonts_mut(|f| f.layout_job(job))
 }
 
-/// The number's gold: `linear-gradient(180deg, #fff6d6, #f7d88a 38%, #c98f35 72%, #8a5a1c)` clipped
-/// to the text, drawn as bands of the galley, over its dark drop shadow.
-fn gradient_text(p: &egui::Painter, g: &std::sync::Arc<egui::Galley>, at: Pos2, fade: f32) {
-    let stops = [(0.0, (0xff, 0xf6, 0xd6)), (0.38, (0xf7, 0xd8, 0x8a)), (0.72, (0xc9, 0x8f, 0x35)), (1.0, (0x8a, 0x5a, 0x1c))];
-    let colour_at = |t: f32| {
-        for w in stops.windows(2) {
-            if t <= w[1].0 {
-                let k = (t - w[0].0) / (w[1].0 - w[0].0);
-                let l = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k) as u8;
-                return Color32::from_rgb(l(w[0].1 .0, w[1].1 .0), l(w[0].1 .1, w[1].1 .1), l(w[0].1 .2, w[1].1 .2));
-            }
-        }
-        Color32::from_rgb(0x8a, 0x5a, 0x1c)
-    };
-    let size = g.size();
-    p.galley_with_override_text_color(at + Vec2::new(0.0, 4.0), g.clone(), rgba(0, 0, 0, 0.9 * fade));
-    let glow = rgba(255, 180, 70, 0.25 * fade);
-    for d in [Vec2::new(-2.0, 0.0), Vec2::new(2.0, 0.0), Vec2::new(0.0, -2.0), Vec2::new(0.0, 2.0)] {
-        p.galley_with_override_text_color(at + d, g.clone(), glow);
-    }
-    let bands = 24;
-    for i in 0..bands {
-        let t0 = i as f32 / bands as f32;
-        let t1 = (i + 1) as f32 / bands as f32;
-        let clip = Rect::from_min_max(Pos2::new(at.x - 4.0, at.y + size.y * t0), Pos2::new(at.x + size.x + 4.0, at.y + size.y * t1));
-        p.with_clip_rect(clip.intersect(p.clip_rect())).galley_with_override_text_color(at, g.clone(), colour_at((t0 + t1) / 2.0).gamma_multiply(fade));
-    }
-}
-
-/// `repeating-conic-gradient` rays turning out from behind the number, masked to a soft disc.
-fn rays(p: &egui::Painter, c: Pos2, r: f32, t: f32, fade: f32) {
-    let k = (t / 2.6).clamp(0.0, 1.0);
-    let ease = 1.0 - (1.0 - k).powi(3);
-    let turn = (-25.0 + 45.0 * ease).to_radians();
-    let scale = 0.4 + 0.6 * ease;
-    let opacity = if k < 0.25 { k / 0.25 } else { 1.0 - 0.55 * (k - 0.25) / 0.75 } * fade;
-    let n = 24;
-    for i in 0..n {
-        let a0 = turn + (i as f32) * std::f32::consts::TAU / n as f32;
-        let a1 = a0 + 2.5f32.to_radians();
-        let mut mesh = egui::Mesh::default();
-        let centre = rgba(255, 220, 140, 0.38 * opacity);
-        mesh.colored_vertex(c, centre);
-        let steps = 6;
-        for s in 0..=steps {
-            let f = s as f32 / steps as f32;
-            let rr = r * scale * (0.08 + 0.54 * f);
-            let alpha = if f < 0.35 { 1.0 - f * 1.3 } else { 0.55 * (1.0 - (f - 0.35) / 0.65) };
-            let col = rgba(255, 220, 140, 0.38 * opacity * alpha.max(0.0));
-            mesh.colored_vertex(c + Vec2::angled(a0) * rr, col);
-            mesh.colored_vertex(c + Vec2::angled(a1) * rr, col);
-        }
-        for s in 0..steps {
-            let b = 1 + 2 * s as u32;
-            mesh.add_triangle(0, b, b + 1);
-            mesh.add_triangle(b, b + 1, b + 2);
-            mesh.add_triangle(b + 1, b + 2, b + 3);
-        }
-        p.add(egui::Shape::mesh(mesh));
-    }
-}
-
 /// One stat's card (`.level-up-card`).
 #[allow(clippy::too_many_arguments)]
-fn stat_card(ui: &mut egui::Ui, r: Rect, s: &Stat, now_val: i64, gain: i64, focused: bool, hovered: bool, pad: bool, icons: &mut TileIcons, rem: f32) {
-    let p = ui.painter().clone();
+fn stat_card(
+    ui: &mut egui::Ui,
+    p: &egui::Painter,
+    r: Rect,
+    s: &Stat,
+    now_val: i64,
+    gain: i64,
+    focused: bool,
+    hovered: bool,
+    pad: bool,
+    icons: &mut TileIcons,
+    rem: f32,
+) {
+    let ctx = ui.ctx();
+    let px = crypt::art_px(ctx, rem / 16.0);
     let (ar, ag, ab) = s.accent;
     let accent = |a: f32| rgba(ar, ag, ab, a);
-    let shadow = egui::epaint::Shadow { offset: [0, if focused { 14 } else { 10 }], blur: 30, spread: 0, color: rgba(0, 0, 0, 0.6) };
-    p.add(shadow.as_shape(r, egui::CornerRadius::same(10)));
-    if focused {
-        p.add(egui::epaint::Shadow { offset: [0, 0], blur: 26, spread: 0, color: accent(0.35) }.as_shape(r, egui::CornerRadius::same(10)));
-    }
-    let ctx = ui.ctx();
-    widgets::paint_texture(&p, r, 10.0, widgets::linear_gradient(ctx, 180, &[(0.0, widgets::hex(0x1c1a17)), (1.0, widgets::hex(0x0d0c0b))]));
-    widgets::paint_texture(&p, r, 10.0, widgets::radial_gradient(ctx, (0.5, 0.0), r.width() / r.height(), &[(0.0, accent(0.16)), (0.65, accent(0.0))]));
-    let border = if focused {
-        accent(0.9)
+    // a stone slab of a button: pressed and brass-ringed when it is the choice
+    let look = if focused {
+        crypt::Button::Selected
     } else if hovered {
-        accent(0.6)
+        crypt::Button::Hover
     } else {
-        widgets::hex(0x3a3226)
+        crypt::Button::Normal
     };
-    p.rect_stroke(r, 10.0, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
-    if focused {
-        p.rect_stroke(r.shrink(1.0), 9.0, egui::Stroke::new(1.0, accent(0.35)), egui::StrokeKind::Inside);
-    }
+    crypt::button(p, r, look, px, ctx.input(|i| i.time));
     let cx = r.center().x;
     let mut y = r.top() + 1.2 * rem;
-    // the emblem: a ring with the skill's icon
+    // the emblem: the skill's icon in a recessed square, edged in the stat's colour
     let er = 2.6 * rem;
     let ec = Pos2::new(cx, y + er);
-    p.add(
-        egui::epaint::Shadow { offset: [0, 0], blur: 18, spread: 0, color: accent(0.25) }
-            .as_shape(Rect::from_center_size(ec, Vec2::splat(2.0 * er)), egui::CornerRadius::same(er as u8)),
-    );
-    widgets::paint_texture(
-        &p,
-        Rect::from_center_size(ec, Vec2::splat(2.0 * er)),
-        er,
-        widgets::radial_gradient(ctx, (0.5, 0.5), 1.0, &[(0.0, accent(0.28)), (0.7, rgba(0, 0, 0, 0.6)), (1.0, rgba(0, 0, 0, 0.6))]),
-    );
-    p.circle_stroke(ec, er - 1.0, egui::Stroke::new(2.0, accent(0.55)));
+    let er_rect = Rect::from_center_size(ec, Vec2::splat(2.0 * er));
+    crypt::well(p, er_rect, px);
+    crypt::ring(p, er_rect.shrink(px), px, accent(if focused { 0.9 } else { 0.5 }));
     if let Some(tex) = screen_icon(ctx, icons, s.icon) {
         // `mix-blend-mode: screen; clip-path: circle(42%)`: the icon's black is no colour at all, and
         // only the disc of it shows

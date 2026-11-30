@@ -15,8 +15,8 @@ use crate::grid::rows::Row;
 use crate::grid::stats::{portrait_rows, stats_rows, BarMemory};
 use crate::grid::{paint_row, PANE_SHADOW};
 use crate::icons::{self, Placed};
-use crate::paint::{hex, inset, outer, rgba, s, sa, Border, BoxCache, BoxStyle, Layer, RadialSize, C};
-use crate::style::{self, Face, TextStyle, BRONZE_BRIGHT, TRIM, TRIM_DARK};
+use crate::paint::{hex, rgba, BoxCache, C};
+use crate::style::{self, Face, TextStyle, BRONZE_BRIGHT};
 use crate::{Device, HudCommand, Mode};
 use egui::{Color32, Painter, Pos2, Rect, Sense, Vec2};
 use isorun_scene::{rotate_dir, Attitude, Billboard, BillboardKind, Dir8, Scene, Threat, WoundLevel};
@@ -326,11 +326,8 @@ impl Classic {
             ui.ctx().request_repaint();
         }
         if self.scrim > 0.0 && self.layout.messages.is_some() {
-            let t = boxes.texture(ui.ctx(), "more-scrim", egui::vec2(160.0, 100.0), || BoxStyle {
-                layers: vec![Layer::Radial(RadialSize::EllipseFarthest, (0.5, 0.5), vec![sa(rgba(3, 2, 6, 0.25)), sa(rgba(3, 2, 6, 0.55))])],
-                ..Default::default()
-            });
-            painter.image(t.id(), ui.ctx().content_rect(), Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(self.scrim));
+            // the view darkened flat (the Crypt look has no vignettes)
+            painter.rect_filled(ui.ctx().content_rect(), 0.0, rgba(5, 5, 6, 0.45 * self.scrim).to_color32());
         }
         if let Some(rect) = self.layout.messages {
             self.messages(ui, &painter, inp, rect, grid, out);
@@ -693,17 +690,16 @@ impl Classic {
             paint_row(painter, row, egui::pos2(rect.left(), rect.top() + i as f32 * grid.ch), grid.cw, grid.ch, grid.font, white, true);
         }
         if !pane.more.is_empty() {
-            // the game waits on the --more--: a gold bar that pulses
+            // the game waits on the --more--: the one action that matters, an oxblood button
+            // whose edge smoulders (isorun_ui::crypt::Button::PrimaryDue)
             let text: String = pane.more.iter().map(|s| s.text.as_str()).collect();
             let g = painter.ctx().fonts_mut(|f| f.layout_no_wrap(text, egui::FontId::monospace(grid.font), Color32::WHITE));
             let at = egui::pos2(rect.left(), rect.top() + rows_n as f32 * grid.ch);
             let bar = Rect::from_min_size(at, egui::vec2(g.size().x + 1.2 * grid.font, grid.ch));
-            let t = ((inp.now % 2.2) / 1.1) as f32;
-            let k = crate::dock::cubic_bezier((0.42, 0.0, 0.58, 1.0), if t <= 1.0 { t } else { 2.0 - t });
-            let glow = egui::epaint::RectShape::filled(bar.expand(3.0 * k), 3, rgba(232, 184, 74, 0.7 - 0.15 * k).to_color32()).with_blur_width(12.0 * k + 0.5);
-            painter.add(glow);
-            painter.rect_filled(bar, 3.0, hex(0xe8b84a).to_color32());
-            painter.galley_with_override_text_color(egui::pos2(bar.left() + 0.6 * grid.font, bar.center().y - g.size().y / 2.0), g, hex(0x120c02).to_color32());
+            let px = isorun_ui::crypt::art_px(painter.ctx(), (grid.font / 16.0).max(0.75)) * 0.5;
+            let look = isorun_ui::crypt::Button::PrimaryDue;
+            isorun_ui::crypt::button(painter, bar, look, px, inp.now);
+            isorun_ui::crypt::shadowed(painter, egui::pos2(bar.left() + 0.6 * grid.font, bar.center().y - g.size().y / 2.0), g, look.text(), px);
             ui.ctx().request_repaint();
         }
         if log.more && !inp.spectating && ui.interact(rect, ui.scope_id().with("messages-more"), Sense::click()).clicked() {
@@ -988,19 +984,10 @@ pub fn paint_inspect(ctx: &egui::Context, boxes: &mut BoxCache, lines: &[Inspect
     h += 8.0 * u + 2.0;
     let w = inner_w + 36.0 * u + 2.0;
     let rect = Rect::from_min_size(egui::pos2(screen.center().x - w / 2.0, screen.top() + 28.0 * u), egui::vec2(w, h));
-    boxes.paint_box(
-        &painter,
-        "inspect",
-        rect,
-        &BoxStyle {
-            layers: vec![Layer::Linear(180.0, vec![sa(rgba(27, 22, 18, 0.94)), sa(rgba(12, 10, 8, 0.94))])],
-            radius: [4.0 * u; 4],
-            border: Border::all(1.0, TRIM),
-            insets: vec![inset(0.0, 0.0, 0.0, 1.0, hex(0x000000))],
-            outers: vec![outer(0.0, 6.0, 24.0, 0.0, rgba(0, 0, 0, 0.7))],
-            ..Default::default()
-        },
-    );
+    // a slab of the Crypt look (isorun_ui::crypt)
+    let _ = boxes;
+    let px = isorun_ui::crypt::art_px(ctx, u.max(0.75)) * 0.5;
+    isorun_ui::crypt::slab(&painter, rect, px);
     let mut y = rect.top() + 1.0 + 6.0 * u;
     for (g, wound, first) in parts {
         let gh = g.size().y;
@@ -1014,22 +1001,22 @@ pub fn paint_inspect(ctx: &egui::Context, boxes: &mut BoxCache, lines: &[Inspect
         if let Some(wl) = wound {
             y += 4.0 * u;
             let bar = Rect::from_min_size(egui::pos2(rect.left() + 1.0 + 18.0 * u, y), egui::vec2(inner_w, 8.0 * u));
-            painter.rect_filled(bar, 2.0 * u, Color32::BLACK);
-            painter.rect_stroke(bar, 2.0 * u, egui::Stroke::new(1.0, TRIM_DARK.to_color32()), egui::StrokeKind::Inside);
+            // a recessed well, filled flat in the wound's colour with a lit top row
+            isorun_ui::crypt::well(&painter, bar, px);
             let c = isorun_scene::bars::wound_colours(wl);
-            let fill = Rect::from_min_size(bar.min + egui::vec2(1.0, 1.0), egui::vec2((bar.width() - 2.0) * wound_fill(wl), bar.height() - 2.0));
-            let col = |v: u32| C::from_color32(Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
-            crate::paint::gradient_rect(&painter, fill, true, &[(0.0, col(c.top)), (1.0, col(c.bottom))]);
+            let fill = Rect::from_min_size(bar.min + egui::vec2(px, px), egui::vec2((bar.width() - 2.0 * px) * wound_fill(wl), bar.height() - 2.0 * px));
+            let col = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+            painter.rect_filled(fill, 0.0, col(c.bottom));
+            painter.rect_filled(Rect::from_min_size(fill.min, egui::vec2(fill.width(), px)), 0.0, col(c.top));
             y += 8.0 * u + 5.0 * u;
         }
     }
     if let Some(hg) = hint {
         y += 4.0 * u;
-        painter.rect_filled(Rect::from_min_size(egui::pos2(rect.left() + 1.0 + 18.0 * u, y), egui::vec2(inner_w, 1.0)), 0.0, hex(0x3a2d16).to_color32());
+        painter.rect_filled(Rect::from_min_size(egui::pos2(rect.left() + 1.0 + 18.0 * u, y), egui::vec2(inner_w, px)), 0.0, isorun_ui::crypt::colour::OUTLINE);
         y += 1.0 + 4.0 * u;
         painter.galley(egui::pos2(rect.center().x - hg.size().x / 2.0, y), hg, Color32::WHITE);
     }
-    let _ = s;
 }
 
 #[cfg(test)]

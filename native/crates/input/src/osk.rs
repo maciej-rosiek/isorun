@@ -172,7 +172,7 @@ impl Osk {
         let size = ctx.memory(|m| m.area_rect(id)).map_or(egui::vec2(12.0 * (key + gap) + 20.0, 300.0), |r| r.size());
         // left: 50%, bottom: 12%, translateX(-50%)
         let pos = egui::pos2(screen.center().x - size.x / 2.0, screen.bottom() - screen.height() * 0.12 - size.y);
-        let gold = egui::Color32::from_rgb(0xd8, 0xb4, 0x5f);
+        let px = isorun_ui::crypt::art_px(ctx, 1.0) * 0.5;
         egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
             let bg = ui.painter().add(egui::Shape::Noop);
             let inner = egui::Frame::new().inner_margin(0.6 * em).show(ui, |ui| {
@@ -181,8 +181,7 @@ impl Osk {
                 // the preview
                 let w = 12.0 * key + 11.0 * gap;
                 let (r, _) = ui.allocate_exact_size(egui::vec2(w, 1.6 * em + 0.6 * em), egui::Sense::hover());
-                ui.painter().rect_filled(r, 0.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 9));
-                ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1.0, gold));
+                isorun_ui::crypt::well(ui.painter(), r, px);
                 ui.painter().text(
                     egui::pos2(r.left() + 0.5 * em, r.center().y),
                     egui::Align2::LEFT_CENTER,
@@ -195,18 +194,11 @@ impl Osk {
                     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, key), egui::Sense::click());
                     let focused = r == self.row && c == self.col;
                     let p = ui.painter();
-                    if focused {
-                        p.add(
-                            egui::epaint::Shadow { offset: [0, 0], blur: 12, spread: 0, color: egui::Color32::from_rgba_unmultiplied(216, 180, 95, 89) }
-                                .as_shape(rect, 2.0),
-                        );
-                        p.rect_filled(rect, 2.0, egui::Color32::from_rgba_unmultiplied(216, 180, 95, 71));
-                        p.rect_stroke(rect, 2.0, egui::Stroke::new(1.0, gold), egui::StrokeKind::Inside);
-                    } else {
-                        p.rect_filled(rect, 2.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 13));
-                    }
-                    let ink = if focused { egui::Color32::WHITE } else { isorun_ui::theme::INK };
-                    p.text(rect.center(), egui::Align2::CENTER_CENTER, label, font.clone(), ink);
+                    // a stone key, pressed and brass-ringed under the cursor (isorun_ui::crypt)
+                    let look = if focused { isorun_ui::crypt::Button::Selected } else { isorun_ui::crypt::Button::Normal };
+                    isorun_ui::crypt::button(p, rect, look, px, ui.input(|i| i.time));
+                    let g = p.layout_no_wrap(label, font.clone(), look.text());
+                    isorun_ui::crypt::shadowed(p, rect.center() - g.size() / 2.0, g, look.text(), px);
                     if resp.clicked() {
                         clicked = Some(OskEdit::Type(ch));
                     }
@@ -243,22 +235,8 @@ impl Osk {
                 let _ = rows.len();
             });
             let rect = inner.response.rect;
-            let shapes = vec![
-                egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: egui::Color32::from_black_alpha(179) }.as_shape(rect, 2.0).into(),
-                {
-                    let mut mesh = egui::Mesh::default();
-                    let (top, bottom) = (egui::Color32::from_rgba_unmultiplied(14, 12, 20, 247), egui::Color32::from_rgba_unmultiplied(7, 6, 11, 247));
-                    mesh.colored_vertex(rect.left_top(), top);
-                    mesh.colored_vertex(rect.right_top(), top);
-                    mesh.colored_vertex(rect.right_bottom(), bottom);
-                    mesh.colored_vertex(rect.left_bottom(), bottom);
-                    mesh.add_triangle(0, 1, 2);
-                    mesh.add_triangle(0, 2, 3);
-                    egui::Shape::mesh(mesh)
-                },
-                egui::Shape::rect_stroke(rect, 2.0, egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(216, 180, 95, 82)), egui::StrokeKind::Inside),
-            ];
-            ui.painter().set(bg, egui::Shape::Vec(shapes));
+            // the Crypt look's window (isorun_ui::crypt), under the keys
+            isorun_ui::crypt::underlay(ui.painter(), bg, |p| isorun_ui::crypt::window_around(p, rect, px));
         });
         clicked
     }

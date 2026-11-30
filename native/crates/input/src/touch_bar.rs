@@ -64,11 +64,7 @@ pub fn shown_labels(ctx: &Context, shown: bool) -> Vec<BindingLabel> {
     }
 }
 
-const BRONZE: egui::Color32 = egui::Color32::from_rgb(0x9c, 0x7a, 0x45);
-const BRONZE_DIM: egui::Color32 = egui::Color32::from_rgb(0x4d, 0x3d, 0x24);
-const BRONZE_BRIGHT: egui::Color32 = egui::Color32::from_rgb(0xe8, 0xc9, 0x8a);
 const INK: egui::Color32 = egui::Color32::from_rgb(0xe9, 0xe2, 0xd0);
-const INK_DIM: egui::Color32 = egui::Color32::from_rgb(0x9d, 0x94, 0x83);
 
 /// The bar, drawn along the foot of `screen` (the safe area's rectangle): returns the action of
 /// the button tapped this frame, and the bar's rectangle (None when it is hidden).
@@ -107,16 +103,11 @@ pub fn touch_bar(ui: &mut egui::Ui, ctx: &Context, shown: bool, screen: egui::Re
     let bar_h = rows.len() as f32 * h + (rows.len() as f32 - 1.0) * gap + 2.0 * pad;
     let bar = egui::Rect::from_min_max(egui::pos2(screen.left(), screen.bottom() - bar_h), screen.max);
     let painter = ui.painter().clone().with_layer_id(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("isorun-touch-bar")));
-    // linear-gradient(180deg, rgba(10,9,8,0.75), rgba(10,9,8,0.97) 30%), border-top bronze-dim
-    let split = egui::Rect::from_min_max(bar.min, egui::pos2(bar.right(), bar.top() + bar.height() * 0.3));
-    crate::cell_menu::vertical_gradient(
-        &painter,
-        split,
-        egui::Color32::from_rgba_unmultiplied(10, 9, 8, 191),
-        egui::Color32::from_rgba_unmultiplied(10, 9, 8, 247),
-    );
-    painter.rect_filled(egui::Rect::from_min_max(split.left_bottom(), bar.max), 0.0, egui::Color32::from_rgba_unmultiplied(10, 9, 8, 247));
-    painter.hline(bar.x_range(), bar.top(), egui::Stroke::new(1.0, BRONZE_DIM));
+    // the Crypt look (isorun_ui::crypt): a dark strip under an iron edge on an outline
+    let px = isorun_ui::crypt::art_px(ui.ctx(), 1.0) * 0.5;
+    painter.rect_filled(bar, 0.0, egui::Color32::from_rgba_unmultiplied(8, 9, 10, 245));
+    painter.rect_filled(egui::Rect::from_min_size(bar.min, egui::vec2(bar.width(), px)), 0.0, isorun_ui::crypt::colour::OUTLINE);
+    painter.rect_filled(egui::Rect::from_min_size(bar.min + egui::vec2(0.0, px), egui::vec2(bar.width(), px)), 0.0, isorun_ui::crypt::colour::IRON_EDGE);
     let mut tapped = None;
     // the bar is a layer of its own over the dock: its buttons take the taps, and the rest of
     // the bar keeps them from the dock's buttons under it (a tap on one of the bar's went to the
@@ -137,21 +128,18 @@ pub fn touch_bar(ui: &mut egui::Ui, ctx: &Context, shown: bool, screen: egui::Re
                 let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(widths[i], h));
                 x += widths[i] + gap;
                 let resp = ui.interact(rect, egui::Id::unique(("isorun-touch-button", l.button)), egui::Sense::click());
-                let (top, bottom, border, ink) = match l.button {
-                    b if Some(b) == gold => {
-                        (egui::Color32::from_rgba_unmultiplied(74, 58, 30, 245), egui::Color32::from_rgba_unmultiplied(24, 18, 10, 245), BRONZE, BRONZE_BRIGHT)
-                    }
-                    Button::B => {
-                        (egui::Color32::from_rgba_unmultiplied(42, 36, 29, 242), egui::Color32::from_rgba_unmultiplied(14, 12, 9, 242), BRONZE_DIM, INK_DIM)
-                    }
-                    _ => (egui::Color32::from_rgba_unmultiplied(42, 36, 29, 242), egui::Color32::from_rgba_unmultiplied(14, 12, 9, 242), BRONZE_DIM, INK),
+                // a stone button; the one the pad's A takes is oxblood, Back is quiet
+                let look = match l.button {
+                    b if Some(b) == gold => isorun_ui::crypt::Button::Primary,
+                    Button::B => isorun_ui::crypt::Button::Quiet,
+                    _ if resp.is_pointer_button_down_on() => isorun_ui::crypt::Button::Selected,
+                    _ => isorun_ui::crypt::Button::Normal,
                 };
-                painter.add(egui::epaint::Shadow { offset: [0, 3], blur: 10, spread: 0, color: egui::Color32::from_black_alpha(153) }.as_shape(rect, 6.0));
-                crate::cell_menu::vertical_gradient(&painter, rect.shrink(1.0), top, bottom);
-                painter.rect_stroke(rect, 6.0, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
+                isorun_ui::crypt::button(&painter, rect, look, px, ui.input(|i| i.time));
                 let text = formatted_string_to_text(&l.label);
+                let ink = look.text();
                 let galley = painter.layout(text, font.clone(), ink, (widths[i] - 28.0).max(1.0));
-                painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
+                isorun_ui::crypt::shadowed(&painter, rect.center() - galley.size() / 2.0, galley, ink, px);
                 if resp.clicked() {
                     tapped = Some(l.action.clone());
                 }

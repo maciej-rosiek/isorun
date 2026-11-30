@@ -472,12 +472,11 @@ pub fn card(painter: &Painter, rect: Rect, title: &str, title_font: FontId, titl
     let h = galley.size().y;
     painter.galley(Pos2::new(rect.left() + pad, top), galley, title_colour);
     let y = top + h + pad * 0.5;
-    // a rule that fades out at both ends (the tooltip cards' and the level-up banner's)
-    hgradient(
-        painter,
-        Rect::from_min_max(Pos2::new(rect.left() + pad, y), Pos2::new(rect.right() - pad, y + 1.0)),
-        &[(0.0, Color32::TRANSPARENT), (0.3, palette::GOLD), (0.7, palette::GOLD), (1.0, Color32::TRANSPARENT)],
-    );
+    // a rule cut into the stone: an outline over an iron edge, square at its ends
+    let px = crate::crypt::art_px(ctx, 1.0) * 0.5;
+    let rule = Rect::from_min_max(Pos2::new(rect.left() + pad, y), Pos2::new(rect.right() - pad, y + px));
+    painter.rect_filled(rule, 0.0, crate::crypt::colour::OUTLINE);
+    painter.rect_filled(rule.translate(egui::vec2(0.0, px)), 0.0, crate::crypt::colour::IRON);
     Rect::from_min_max(Pos2::new(rect.left() + pad, y + pad * 0.5), Pos2::new(rect.right() - pad, rect.bottom() - pad))
 }
 

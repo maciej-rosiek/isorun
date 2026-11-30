@@ -24,6 +24,7 @@ use crate::driver::Driver;
 use crate::entry::{Category, Entry, Where};
 use crate::rank::{counts, distance_words, kind_of, rank, Ranked, Sort, Tier};
 use egui::{Color32, FontId, Pos2, Rect, Sense, Vec2};
+use isorun_ui::crypt;
 use isorun_ui::theme::{GOLD, GOLD_BRIGHT, INK, INK_DIM};
 use isorun_ui::tiles::TileIcons;
 use isorun_ui::widgets::{self, palette, rgba};
@@ -388,8 +389,8 @@ impl FindScreen {
         let inline = panel.width() >= 760.0 * s;
         let switches_w = if inline { switch_w.iter().sum::<f32>() + 16.0 * s } else { 0.0 };
         let field = Rect::from_min_size(Pos2::new(inner.left(), y), Vec2::new(inner.width() - go_w - 8.0 * s - switches_w, row_h));
-        p.rect_filled(field, 4.0, palette::IRON_DEEP);
-        p.rect_stroke(field, 4.0, egui::Stroke::new(1.0, palette::BRONZE_DIM), egui::StrokeKind::Inside);
+        // the field is a recessed well (isorun_ui::crypt)
+        crypt::well(&p, field, crypt::art_px(p.ctx(), s.max(0.75)) * 0.5);
         let edit = egui::TextEdit::singleline(&mut self.query)
             .id(field_id())
             .font(mono(15.0))
@@ -530,15 +531,15 @@ impl FindScreen {
         s: f32,
         long: bool,
     ) {
-        let fill = if on {
-            rgba(74, 58, 30, 0.95)
+        // a stone button, pressed and brass-ringed when on (isorun_ui::crypt)
+        let look = if on {
+            crypt::Button::Selected
         } else if hot {
-            rgba(42, 36, 29, 0.95)
+            crypt::Button::Hover
         } else {
-            rgba(20, 17, 13, 0.9)
+            crypt::Button::Normal
         };
-        p.rect_filled(r, 6.0, fill);
-        p.rect_stroke(r, 6.0, egui::Stroke::new(1.0, if on { palette::BRONZE } else { palette::BRONZE_DIM }), egui::StrokeKind::Inside);
+        crypt::button(p, r, look, crypt::art_px(p.ctx(), s.max(0.75)) * 0.5, p.ctx().input(|i| i.time));
         let icon = Rect::from_min_size(Pos2::new(r.left() + 4.0 * s, r.center().y - 13.0 * s), Vec2::splat(26.0 * s));
         let drawn = match (c, &tile) {
             (None, _) => tiles.id_of("CMD_SEARCH_STASHES").is_some_and(|id| tiles.paint_id(p, id, icon)),
@@ -646,11 +647,13 @@ impl FindScreen {
             // Enter takes), not under a finger until a key moved it
             let lit = i == self.cursor && (view.pad || !view.touch || self.keyed || self.details);
             if resp.hovered() && !isorun_ui::pointer::touch_mode(&ctx) {
-                lp.rect_filled(rect, 4.0, rgba(255, 255, 255, 0.05));
+                lp.rect_filled(rect, 0.0, rgba(255, 255, 255, 0.04));
             }
             if lit {
-                lp.rect_filled(rect, 4.0, rgba(216, 180, 95, 0.12));
-                lp.rect_stroke(rect, 4.0, egui::Stroke::new(1.0, GOLD), egui::StrokeKind::Inside);
+                // the selection: a dark wash, a brass tint and a brass ring
+                lp.rect_filled(rect, 0.0, rgba(0, 0, 0, 0.35));
+                lp.rect_filled(rect, 0.0, rgba(168, 148, 108, 0.12));
+                crypt::ring(&lp, rect, crypt::art_px(lp.ctx(), s.max(0.75)) * 0.5, crypt::colour::BRASS);
             }
             let icon = Rect::from_min_size(Pos2::new(rect.left() + 4.0 * s, rect.center().y - 16.0 * s), Vec2::splat(32.0 * s));
             for t in &r.entry.tiles {
