@@ -15,7 +15,7 @@ use crate::pack_tabs::is_pack;
 use crate::paint::BoxCache;
 use crate::quick_slots::{abilities_from_menu, quick_slots, slot_choices, spells_from_menu, QuickSlot, SlotRef, SlotSources, TileLayer};
 use crate::screens::{Screen, ScreenData, ScreenEvent, ScreenId, ScreenOp};
-use crate::{chat::Chat, damage_numbers::DamageNumbers, more_cue::MoreCue, style};
+use crate::{chat::Chat, damage_numbers::DamageNumbers, more_cue::MoreCue, near_death::NearDeath, style};
 use crate::{Action, Device, HudCommand, Mode};
 use egui::{Pos2, Rect};
 use isorun_client::servers::Settings;
@@ -142,6 +142,7 @@ pub struct Hud {
     pub classic: Classic,
     pub damage: DamageNumbers,
     more_cue: MoreCue,
+    near_death: NearDeath,
     pub chat: Chat,
     boxes: BoxCache,
     screen: Option<Screen>,
@@ -262,6 +263,7 @@ impl Hud {
             classic: Classic::new(),
             damage: DamageNumbers::default(),
             more_cue: MoreCue::default(),
+            near_death: NearDeath::default(),
             chat: Chat::new(),
             boxes: BoxCache::default(),
             screen: None,
@@ -418,6 +420,14 @@ impl Hud {
             self.damage.health(st.player.hp, st.player.hp_max, cx.scene.player, cx.now, cx.settings.damage_numbers);
         }
         let numbers = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("hud-damage")));
+        if st.player.received {
+            self.near_death.observe(st.player.hp, st.player.hp_max, &format!("{}:{}", st.player.place, st.player.depth), cx.now);
+        }
+        if cx.client_overlay || watching {
+            self.near_death.clear();
+        }
+        // on the HUD's own layer, before the dock: over the view, under the dock
+        self.near_death.paint(ui.painter(), layout.view, cx.now);
         self.damage.paint(&numbers, cx.now, u, cx.screen_of);
         let waiting = st.messages.more && !cx.client_overlay;
         let (px, py) = cx.scene.player;

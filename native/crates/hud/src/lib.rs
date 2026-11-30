@@ -16,6 +16,7 @@ pub mod hud;
 pub mod icons;
 pub mod item_compare;
 pub mod more_cue;
+pub mod near_death;
 pub mod pack_tabs;
 pub mod paint;
 pub mod quick_slots;
