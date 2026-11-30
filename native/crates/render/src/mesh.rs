@@ -52,18 +52,34 @@ impl QuadBatch {
     /// Corners top-left, top-right, bottom-right, bottom-left of the texel rect; `shade` a colour.
     pub fn add(&mut self, corners: [Point3; 4], sx: f32, sy: f32, w: f32, h: f32, shade: [f32; 3]) {
         let base = self.vertices.len() as u32;
-        let ix = self.inset.min(w / 4.0);
-        let iy = self.inset.min(h / 4.0);
-        let u0 = (sx + ix) / self.atlas_width;
-        let u1 = (sx + w - ix) / self.atlas_width;
-        let v0 = (sy + iy) / self.atlas_height;
-        let v1 = (sy + h - iy) / self.atlas_height;
+        let [u0, v0, u1, v1] = self.uv_rect(sx, sy, w, h);
         let uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
         let normal = outward_normal(&corners, self.lean);
         for (c, uv) in corners.iter().zip(uvs) {
             self.vertices.push(Vertex { position: *c, uv, uv_rect: [u0, v0, u1, v1], colour: shade, normal });
         }
         self.indices.extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+    }
+
+    /// The quad grown by `spread` texels on every side, its texture with it, while `uv_rect` keeps
+    /// the tile's own texels: what reads past the sprite's edges (a glow around its outline).
+    pub fn add_spread(&mut self, corners: [Point3; 4], sx: f32, sy: f32, w: f32, h: f32, spread: f32, shade: [f32; 3]) {
+        let [top_left, top_right, bottom_right, bottom_left] = corners.map(Vec3::from);
+        let along = (top_right - top_left) / w * spread;
+        let down = (bottom_left - top_left) / h * spread;
+        let grown = [top_left - along - down, top_right + along - down, bottom_right + along + down, bottom_left - along + down].map(|c| c.to_array());
+        let base = self.vertices.len();
+        self.add(grown, sx - spread, sy - spread, w + 2.0 * spread, h + 2.0 * spread, shade);
+        let own = self.uv_rect(sx, sy, w, h);
+        for v in &mut self.vertices[base..] {
+            v.uv_rect = own;
+        }
+    }
+
+    fn uv_rect(&self, sx: f32, sy: f32, w: f32, h: f32) -> [f32; 4] {
+        let ix = self.inset.min(w / 4.0);
+        let iy = self.inset.min(h / 4.0);
+        [(sx + ix) / self.atlas_width, (sy + iy) / self.atlas_height, (sx + w - ix) / self.atlas_width, (sy + h - iy) / self.atlas_height]
     }
 
     pub fn add_grey(&mut self, corners: [Point3; 4], sx: f32, sy: f32, w: f32, h: f32, shade: f32) {

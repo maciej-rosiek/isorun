@@ -1,13 +1,13 @@
 //! What a kill leaves, as Diablo shows it: an item a monster drops as it dies flies up out of it,
 //! turns over and lands on its cell, and a legendary or unique item on the floor in sight
-//! stands in a column of light of its colour, with a glow on the floor and a light around it.
+//! glows mildly in its colour on the floor, with a soft light around it.
 
 use crate::actors::{sprite_key, ActorEnv, SpriteVisual, UprightPose};
 use crate::gpu::{Blend, Gpu};
 use crate::lights::linear;
 use crate::particles::{Instance, ParticleBatch, ParticleShared};
 use crate::renderer::DrawItem;
-use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
+use glam::{EulerRot, Mat4, Quat, Vec3};
 use isorun_scene::{Billboard, BillboardKind, ItemRarity, Scene, TileId, Visibility};
 use std::collections::{HashMap, HashSet};
 
@@ -30,13 +30,16 @@ const BOUNCE_HEIGHT: f32 = 0.08;
 const TURN_PIVOT: f32 = 0.5;
 
 const MARK_FADE_SECONDS: f64 = 0.4;
-const BEAM_WIDTH: f32 = 0.3;
-const BEAM_HEIGHT: f32 = 1.8;
 const HALO_SIZE: f32 = 0.85;
 const HALO_HEIGHT: f32 = 0.006;
 const LIGHT_HEIGHT: f32 = 0.35;
-pub const LIGHT_REACH: f32 = 2.2;
-const LIGHT_INTENSITY: f32 = 1.5;
+pub const LIGHT_REACH: f32 = 1.5;
+const LIGHT_INTENSITY: f32 = 0.55;
+
+/// A rarity's colour, linear: the glow around a good item's outline.
+pub fn rarity_colour(rarity: ItemRarity) -> [f32; 3] {
+    linear(RARITIES[rarity_index(rarity)].1)
+}
 
 fn rarity_index(rarity: ItemRarity) -> usize {
     RARITIES.iter().position(|r| r.0 == rarity).unwrap_or(0)
@@ -108,7 +111,6 @@ struct Mark {
 
 pub struct LootLayer {
     shared: ParticleShared,
-    beams: Vec<ParticleBatch>,
     halos: Vec<ParticleBatch>,
     /// The top item last seen on each cell, kept while a monster stands over it.
     known: HashMap<(i32, i32), TileId>,
@@ -124,20 +126,16 @@ pub struct LootLayer {
 impl LootLayer {
     pub fn new(gpu: &Gpu) -> Self {
         let shared = ParticleShared::new(gpu);
-        let batches = |fs: &'static str| -> Vec<ParticleBatch> {
-            RARITIES
-                .iter()
-                .map(|(_, colour, strength)| {
-                    let batch = ParticleBatch::new(gpu, &shared, fs, Blend::Additive, false);
-                    batch.colour(gpu, *colour, *strength);
-                    batch
-                })
-                .collect()
-        };
-        let (beams, halos) = (batches("fs_beam"), batches("fs_halo"));
+        let halos = RARITIES
+            .iter()
+            .map(|(_, colour, strength)| {
+                let batch = ParticleBatch::new(gpu, &shared, "fs_halo", Blend::Additive, false);
+                batch.colour(gpu, *colour, *strength);
+                batch
+            })
+            .collect();
         LootLayer {
             shared,
-            beams,
             halos,
             known: HashMap::new(),
             deaths: Vec::new(),
@@ -150,7 +148,7 @@ impl LootLayer {
     }
 
     pub fn prepare(&mut self, gpu: &Gpu, samples: u32) {
-        for batch in self.beams.iter_mut().chain(self.halos.iter_mut()) {
+        for batch in &mut self.halos {
             batch.prepare(gpu, &self.shared, samples);
         }
     }
@@ -248,36 +246,21 @@ impl LootLayer {
         std::mem::take(&mut self.landings)
     }
 
-    /// The beams, each turned about its upright to face the camera and stretched up as the items
-    /// are, and the glows on the floor.
-    pub fn update(&mut self, gpu: &Gpu, right: Vec3, stretch: f32, ground_at: &dyn Fn(i32, i32) -> f32) {
-        let across = Vec3::new(right.x, 0.0, right.z).normalize_or(Vec3::X);
-        let facing = across.cross(Vec3::Y);
-        let mut beams: Vec<Vec<Instance>> = vec![Vec::new(); RARITIES.len()];
+    /// The glows on the floor.
+    pub fn update(&mut self, gpu: &Gpu, ground_at: &dyn Fn(i32, i32) -> f32) {
         let mut halos: Vec<Vec<Instance>> = vec![Vec::new(); RARITIES.len()];
         for m in &self.marks {
             let fade = ((self.clock - m.since) / MARK_FADE_SECONDS).clamp(0.0, 1.0) as f32;
             let seed = cell_seed(m.cell);
             let ground = ground_at(m.cell.0, m.cell.1);
             let (x, z) = (m.cell.0 as f32 + 0.5, m.cell.1 as f32 + 0.5);
-            let height = BEAM_HEIGHT * stretch * fade;
-            let beam = Mat4::from_cols(
-                (across * BEAM_WIDTH).extend(0.0),
-                (Vec3::Y * height).extend(0.0),
-                facing.extend(0.0),
-                Vec4::new(x, ground + height / 2.0, z, 1.0),
-            );
             let halo = Mat4::from_scale_rotation_translation(
                 Vec3::splat(HALO_SIZE),
                 Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
                 Vec3::new(x, ground + HALO_HEIGHT, z),
             );
             let i = rarity_index(m.rarity);
-            beams[i].push(Instance { model: beam.to_cols_array_2d(), extra: [fade, seed, 0.0, 0.0] });
             halos[i].push(Instance { model: halo.to_cols_array_2d(), extra: [fade, seed, 0.0, 0.0] });
-        }
-        for (batch, instances) in self.beams.iter_mut().zip(&beams) {
-            batch.set(gpu, instances);
         }
         for (batch, instances) in self.halos.iter_mut().zip(&halos) {
             batch.set(gpu, instances);
@@ -307,7 +290,7 @@ impl LootLayer {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, frame: &wgpu::BindGroup) {
-        for batch in self.halos.iter().chain(self.beams.iter()) {
+        for batch in &self.halos {
             batch.draw(pass, frame, &self.shared);
         }
     }

@@ -23,6 +23,7 @@ pub enum Material {
     Clay,
     Mark,
     Shadow,
+    Outline,
 }
 
 /// How a pass draws over what is there.
@@ -231,18 +232,20 @@ impl Gpu {
             Material::Clay => ("vs_main", "fs_clay"),
             Material::Mark => ("vs_main", "fs_mark"),
             Material::Shadow => ("vs_main", "fs_shadow"),
+            Material::Outline => ("vs_main", "fs_outline"),
         };
-        let blended = matches!(material, Material::Mark | Material::Shadow);
+        let blended = matches!(material, Material::Mark | Material::Shadow | Material::Outline);
+        let blend = if material == Material::Outline { Blend::Additive } else { Blend::Alpha };
         let shadow = material == Material::Shadow;
         let premultiplied_module = self.premultiplied_world.as_ref().filter(|_| blended);
         let module = premultiplied_module.unwrap_or(&self.world);
-        let blending = [("BLEND_MODE", 1.0), ("KEEP_NORMAL", 1.0)];
+        let blending = [("BLEND_MODE", if blend == Blend::Additive { 2.0 } else { 1.0 }), ("KEEP_NORMAL", 1.0)];
         let lighting = [("SIGHT_LIGHT", 1.0)];
         let constants: Vec<(&str, f64)> =
             blending.iter().filter(|_| premultiplied_module.is_some()).chain(lighting.iter().filter(|_| sight_light)).copied().collect();
         let targets = match (blended, premultiplied_module) {
             (true, Some(_)) => premultiplied_targets(),
-            (true, None) => scene_targets(Blend::Alpha, true),
+            (true, None) => scene_targets(blend, true),
             (false, _) => scene_targets(Blend::Opaque, false),
         };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

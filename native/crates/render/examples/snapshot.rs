@@ -162,6 +162,13 @@ fn main() {
     if let Some(at) = std::env::var("UMBRA").ok().as_deref().and_then(cells_of) {
         mark(&mut scene, at, |c| c.flags.umbra = true);
     }
+    // `RARE=1`: every item on the floor is a randart or an unrand by turns, to see the loot marks
+    if std::env::var("RARE").is_ok_and(|v| v == "1") {
+        let rarities = [ItemRarity::Legendary, ItemRarity::Unique];
+        for (b, rarity) in scene.billboards.iter_mut().filter(|b| b.kind == BillboardKind::Item).zip(rarities.iter().cycle()) {
+            b.rarity = Some(*rarity);
+        }
+    }
     let scene = Arc::new(scene);
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("adapter");

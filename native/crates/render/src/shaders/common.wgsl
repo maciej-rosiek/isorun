@@ -49,7 +49,7 @@ struct Frame {
     fill_colour: vec4<f32>,
     // the terrain's saturation, unused, unused, unused
     terrain: vec4<f32>,
-    // the sprites' relief, form light reach, unused, unused
+    // the sprites' relief, form light reach, a page texel in uv, unused
     sprites: vec4<f32>,
     lights: array<Light, MAX_LIGHTS>,
 };

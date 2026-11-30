@@ -22,7 +22,7 @@ impl IsoRenderer {
             return;
         }
         let mut world = HashMap::new();
-        for m in [Material::Ground, Material::Feature, Material::Sprite, Material::Actor, Material::Cap, Material::Clay, Material::Mark, Material::Shadow] {
+        for m in [Material::Ground, Material::Feature, Material::Sprite, Material::Actor, Material::Cap, Material::Clay, Material::Mark, Material::Shadow, Material::Outline] {
             world.insert(m, self.gpu.world_pipeline(m, samples, sight_light));
         }
         self.pipelines = Some(Pipelines { samples, sight_light, world });
@@ -170,7 +170,11 @@ impl IsoRenderer {
             fill_light: side_light(1.0),
             fill_colour: lin(side.fill, side.fill_strength),
             terrain: [self.lights.grade.terrain, 0.0, 0.0, 0.0],
-            sprites: if self.lights.sprites.enabled { [self.lights.sprites.relief, self.lights.sprites.form, 0.0, 0.0] } else { [0.0; 4] },
+            sprites: {
+                let page_texel = self.pages.as_ref().map_or(0.0, |p| 1.0 / p.page_texels());
+                let (relief, form) = if self.lights.sprites.enabled { (self.lights.sprites.relief, self.lights.sprites.form) } else { (0.0, 0.0) };
+                [relief, form, page_texel, 0.0]
+            },
             lights,
         }
     }
@@ -221,7 +225,7 @@ impl IsoRenderer {
         self.steps.update(&self.gpu, dt as f32, cam_right, cam_up);
         {
             let features = &self.features;
-            self.loot.update(&self.gpu, cam_right, pose.stretch, &|x, y| features.ground_at(x, y));
+            self.loot.update(&self.gpu, &|x, y| features.ground_at(x, y));
         }
         let danger = self.danger * (1.0 - DANGER_PULSE + DANGER_PULSE * (now as f32 * DANGER_PULSE_SPEED).sin());
         self.place_lights();

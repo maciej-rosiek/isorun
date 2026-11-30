@@ -116,25 +116,11 @@ fn glowing(colour: vec3<f32>) -> FragmentOut {
     return out;
 }
 
-// A column of light that stands on a good item, as in Diablo: a pale core in a glow of its colour,
-// brightest at its foot and gone at its top.
-@fragment
-fn fs_beam(in: VertexOut) -> FragmentOut {
-    let across = 1.0 - abs(in.uv.x - 0.5) * 2.0;
-    let rise = 1.0 - in.uv.y;
-    let shimmer = 0.8 + 0.2 * sin(time() * 3.0 + in.seed * 6.283 - rise * 9.0);
-    let fall = pow(1.0 - rise, 0.8) * shimmer * in.fade;
-    let colour = particles.colour.rgb;
-    let glow = colour * pow(across, 1.5) * 1.1;
-    let core = mix(colour, vec3<f32>(1.0), 0.5) * pow(across, 10.0) * 1.2;
-    return glowing((glow + core) * fall);
-}
-
 // The glow on the floor around a good item, breathing slowly.
 @fragment
 fn fs_halo(in: VertexOut) -> FragmentOut {
     let r = length(in.uv - 0.5) * 2.0;
     let pulse = 0.85 + 0.15 * sin(time() * 2.2 + in.seed * 6.283);
-    let strength = pow(clamp(1.0 - r, 0.0, 1.0), 2.0) * 0.8 * pulse * in.fade;
+    let strength = pow(clamp(1.0 - r, 0.0, 1.0), 2.0) * 0.5 * pulse * in.fade;
     return glowing(particles.colour.rgb * strength);
 }

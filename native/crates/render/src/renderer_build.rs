@@ -197,6 +197,7 @@ impl IsoRenderer {
         let mut ground_batches: HashMap<u32, QuadBatch> = HashMap::new();
         let mut feature_batches: HashMap<u32, QuadBatch> = HashMap::new();
         let mut sprite_batches: HashMap<u32, QuadBatch> = HashMap::new();
+        let mut outline_batches: HashMap<u32, QuadBatch> = HashMap::new();
         let mut mark_batches: HashMap<u32, QuadBatch> = HashMap::new();
         let mut pages_owned = self.pages.take().unwrap();
         let pages = &mut pages_owned;
@@ -212,6 +213,12 @@ impl IsoRenderer {
             }
             let batch = batches.entry(placed.page).or_insert_with(|| QuadBatch::new(texels, texels, lean, ATLAS_INSET));
             batch.add_grey(corners, placed.sx, placed.sy, rect.w as f32, texel_height.unwrap_or(rect.h as f32), shade);
+        };
+        let outline = |pages: &mut Pages, batches: &mut HashMap<u32, QuadBatch>, tile: TileId, corners: [Point3; 4], texel_height: f32, colour: [f32; 3]| {
+            let Some(rect) = tiles.tile(tile) else { return };
+            let Some(placed) = pages.for_tile(&gpu.device, &gpu.page_layout, &gpu.page_sampler, tiles, &rect) else { return };
+            let batch = batches.entry(placed.page).or_insert_with(|| QuadBatch::new(texels, texels, 0.0, ATLAS_INSET));
+            batch.add_spread(corners, placed.sx, placed.sy, rect.w as f32, texel_height, OUTLINE_SPREAD_TEXELS, colour);
         };
         let mut glows = false;
         let mut caps = QuadBatch::new(1.0, 1.0, 0.0, 0.0);
@@ -267,6 +274,7 @@ impl IsoRenderer {
         }
         let (right, forward) = ground_basis(level_yaw);
         for s in &part.sprites {
+            let rare_colour = s.billboard.and_then(|i| scene.billboards[i].rarity).map(rarity_colour);
             let copies: &[(f32, f32, bool)] = if s.pile { &PILE_COPIES } else { &[] };
             let all: Vec<Option<(f32, f32, bool)>> = copies.iter().map(|c| Some(*c)).chain(std::iter::once(None)).collect();
             for copy in all {
@@ -297,7 +305,11 @@ impl IsoRenderer {
                         let bottom = (1.0 - f.top - f.height) * pose.stretch * scale;
                         let (l, r) = if mirror { (right_edge, left) } else { (left, right_edge) };
                         let at = |a: f32, up: f32| [cx + right[0] * a + forward[0] * up * pose.lean.sin(), up * pose.lean.cos(), cy + right[1] * a + forward[1] * up * pose.lean.sin()];
-                        quad(pages, &mut sprite_batches, SPRITE_LEAN, layer.tile, [at(l, top), at(r, top), at(r, bottom), at(l, bottom)], Some(f.texel_height), shade, &mut glows);
+                        let corners = [at(l, top), at(r, top), at(r, bottom), at(l, bottom)];
+                        quad(pages, &mut sprite_batches, SPRITE_LEAN, layer.tile, corners, Some(f.texel_height), shade, &mut glows);
+                        if let Some(colour) = rare_colour.filter(|_| copy.is_none()) {
+                            outline(pages, &mut outline_batches, layer.tile, corners, f.texel_height, colour);
+                        }
                     }
                 }
             }
@@ -330,6 +342,11 @@ impl IsoRenderer {
         sprites_sorted.sort_by_key(|p| p.0);
         for (page, batch) in sprites_sorted {
             chunk.meshes.push((Material::Sprite, PageRef::Page(page), Arc::new(GpuMesh::from_batch(device, &batch))));
+        }
+        let mut outlines_sorted: Vec<(u32, QuadBatch)> = outline_batches.into_iter().collect();
+        outlines_sorted.sort_by_key(|p| p.0);
+        for (page, batch) in outlines_sorted {
+            chunk.meshes.push((Material::Outline, PageRef::Page(page), Arc::new(GpuMesh::from_batch(device, &batch))));
         }
         chunk
     }

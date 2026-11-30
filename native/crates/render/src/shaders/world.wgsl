@@ -298,6 +298,40 @@ fn fs_sprite(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     return outputs(lit_surface(MODEL_CLAY, s, light), colour.a, in, face, light);
 }
 
+const OUTLINE_REACH: f32 = 2.5;
+const OUTLINE_DIRECTIONS: i32 = 12;
+const OUTLINE_STRENGTH: f32 = 0.65;
+
+fn coverage_at(in: VertexOut, uv: vec2<f32>) -> f32 {
+    let inside = all(uv >= in.uv_rect.xy) && all(uv <= in.uv_rect.zw);
+    return select(0.0, textureSampleLevel(colour_map, page_sampler, uv, 0.0).a, inside);
+}
+
+// The glow around a good item's outline (its quad grown past the tile, in the rarity's colour):
+// the silhouette spread a few texels, lit only where the item is not, breathing slowly; only in sight.
+@fragment
+fn fs_outline(in: VertexOut) -> FragmentOut {
+    let texel = frame.sprites.z;
+    var spread = 0.0;
+    for (var i = 0; i < OUTLINE_DIRECTIONS; i++) {
+        let angle = f32(i) * 6.2831853 / f32(OUTLINE_DIRECTIONS);
+        let step_uv = vec2<f32>(cos(angle), sin(angle)) * texel * OUTLINE_REACH;
+        spread = max(spread, coverage_at(in, in.uv + step_uv * 0.4));
+        spread = max(spread, coverage_at(in, in.uv + step_uv * 0.7) * 0.55);
+        spread = max(spread, coverage_at(in, in.uv + step_uv) * 0.25);
+    }
+    let outside = 1.0 - smoothstep(0.2, 0.6, coverage_at(in, in.uv));
+    let cell = memory_cell(in.world, normalize(in.normal_world));
+    let in_sight = step(0.99, memory_shade(cell));
+    let pulse = 0.8 + 0.2 * sin(time() * 2.2 + hash1(cell.x * 127.1 + cell.y * 311.7) * 6.283);
+    let light = in.colour * spread * outside * in_sight * pulse * OUTLINE_STRENGTH;
+    var out: FragmentOut;
+    out.colour = vec4<f32>(light, 1.0);
+    out.normal = vec4<f32>(0.0);
+    out.emission = vec4<f32>(light * 0.5, 1.0);
+    return out;
+}
+
 const STONE: vec3<f32> = vec3<f32>(0.62, 0.6, 0.57);
 const POISON: vec3<f32> = vec3<f32>(0.55, 1.15, 0.45);
 const RUST: vec3<f32> = vec3<f32>(0.55, 0.5, 0.3);
