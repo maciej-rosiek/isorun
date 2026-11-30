@@ -345,7 +345,7 @@ pub fn channel_state(c: &isorun_client::engine::ChannelState) -> Option<String> 
     if let Some(e) = &c.error {
         return Some(if c.installed.is_some() { "update failed".into() } else { format!("download failed: {e}") });
     }
-    if c.installed.is_some() && c.update.is_some() {
+    if c.has_update() {
         return Some("update available".into());
     }
     (cfg!(target_arch = "wasm32") && c.kept).then(|| "ready offline".into())

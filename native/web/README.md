@@ -22,21 +22,31 @@ The page looks for the engine at `/engine/` on its origin, or at `?engine=<url>`
 the app on the device: the build lists every file the page needs (`shell.mjs` writes the list
 and its version into the built `sw.js`), and its install keeps them all or none. A page load
 goes to the network first and to the kept page when no answer comes in four seconds, so a new
-deploy shows at once while online. The first offline game on a device starts keeping the
-engine (`engine/keep.ts`): every file of the build its `engine.json` lists (about 45 MB),
-a file at a time, into the `isorun-engine` cache, and once the build is whole its pointer
-beside them, which the service worker answers with when the network does not. From then on
-each page load brings a new build down the same way and drops the old one. Play offline's row
-says "ready offline" or how far the download is (`isorunEngine.kept()`, `engine::kept_copy`).
-`test.mjs` plays a game, waits for the copy, cuts the network and plays again.
+deploy shows at once while online.
+
+The engine has two channels, stable and trunk, each a pointer (`<channel>/engine.json`) under
+the engine base; a channel never published (404) is not offered. The Offline versions screen
+downloads one when the player asks (`isorunEngine.download`, `engine/keep.ts`): every file its
+`engine.json` lists (about 45 MB), a file at a time, into the `isorun-engine` cache, and once
+the build is whole its pointer beside them, which the service worker answers with when the
+network does not. A channel plays its kept build, also online while a newer one is published,
+so a kept trunk does not change under the player's saves; the newer one is offered as an update
+(`channels.ts` `channelView`), and its download replaces the kept one. A channel not downloaded
+plays its published build from the network. A sweep keeps each channel's kept build, the ones
+coming down and the ones published, and drops every other. The app reads the channels each
+frame (`isorunEngine.channels()`, `client::engine::channels`) and reads the pointers again at
+most every ten minutes on the home and versions screens (`isorunEngine.refresh`,
+`engine::check_updates`); the rows say "ready offline" once a channel and the app are kept,
+and how far a download is until then. `test.mjs` plays a game from the network, downloads
+every channel `engine/dist` has, cuts the network, reloads and plays each again.
 
 The hosted page (https://isorun.maciej-rosiek.workers.dev) serves it at its root, through the
 Worker in `worker/` (`wrangler.jsonc`, deployed by `.github/workflows/isorun-cloudflare.yml`); its
 old place, `/native/`, redirects to `/`. Its `/engine/` is the engine's own Worker
 (`engine/wrangler.jsonc`, `engine/DEPLOYMENT.md`) through a service binding, deployed by the same
-workflow. The page offers offline games where `stable/engine.json` under the engine base answers
-with JSON and the browser has JSPI (`WebAssembly.Suspending`: Chrome and Edge 137+); elsewhere
-`isorunEngine.channel()` is null and Offline is not offered. The engine needs no cross-origin
+workflow. The page offers offline games where a channel's `engine.json` under the engine base
+answers with JSON (or is kept) and the browser has JSPI (`WebAssembly.Suspending`: Chrome and
+Edge 137+); elsewhere `isorunEngine.channels()` is empty and Offline is not offered. The engine needs no cross-origin
 isolation (no threads). The page sends the visit counts of `/stats` (`client::visits`) to its own
 origin.
 

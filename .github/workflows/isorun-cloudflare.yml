@@ -2,11 +2,14 @@ name: Deploy Isorun to Cloudflare
 
 # The hosted page (https://isorun.maciej-rosiek.workers.dev), two Workers:
 #
-# - engine: the offline engine, isorun-engine (engine/wrangler.jsonc): the WebAssembly crawl's
-#   stable channel (engine/build.sh stable), cached by the engine's recipe (engine/recipe.mjs), crawl's
-#   stable commit and the emsdk version, so it is built only when one of them moves; played under
-#   node (engine/smoke.mjs) before it is published (engine/publish.mjs). Nightly too, for a new
-#   stable commit upstream.
+# - engine: the offline engine's channels, stable and trunk, each built in a job of its own
+#   (engine/build.sh <channel>), cached by crawl's commit of that channel, the engine's recipe
+#   (engine/recipe.mjs) and the emsdk version, so it is built only when one of them moves; played
+#   under node (engine/smoke.mjs) after it is built. Nightly too, for a new commit upstream (trunk
+#   moves most days). A push takes the newest build cached for the same recipe and emsdk when
+#   its channel's commit has moved since, so it does not wait on a build: the night brings it.
+# - publish-engine: both channels' builds into isorun-engine (engine/wrangler.jsonc,
+#   engine/publish.mjs); a channel whose build failed stays as it is live.
 # - deploy: after it, the app's web build (native/web) at the site's root, the gamedata and morgue
 #   proxies, the visit counts, and /engine/* handed to isorun-engine through the ENGINE service
 #   binding (worker/, wrangler.jsonc), so the page offers offline games.
@@ -29,9 +32,13 @@ jobs:
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, trunk]
     # an engine build is long: a newer push waits for it rather than throw it away
     concurrency:
-      group: isorun-engine
+      group: isorun-engine-${{ matrix.channel }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -42,19 +49,27 @@ jobs:
       - name: Which build
         id: key
         run: |
-          # crawl's stable commit as build.sh resolves it: the newest stone_soup-* branch
-          commit=$(git ls-remote https://github.com/crawl/crawl.git 'refs/heads/stone_soup-*' | awk '{print $2" "$1}' | sort -V | tail -1 | cut -d' ' -f2)
-          [ -n "$commit" ] || { echo "::error::no stone_soup branch upstream"; exit 1; }
+          # crawl's commit of the channel as build.sh resolves it: master for trunk, the newest
+          # stone_soup-* branch for stable
+          case ${{ matrix.channel }} in
+            trunk) commit=$(git ls-remote https://github.com/crawl/crawl.git refs/heads/master | cut -f1) ;;
+            stable) commit=$(git ls-remote https://github.com/crawl/crawl.git 'refs/heads/stone_soup-*' | awk '{print $2" "$1}' | sort -V | tail -1 | cut -d' ' -f2) ;;
+          esac
+          [ -n "$commit" ] || { echo "::error::no ${{ matrix.channel }} commit upstream"; exit 1; }
           recipe=$(node engine/recipe.mjs)
-          echo "stable $commit, recipe $recipe, emsdk $(cat engine/emsdk-version)"
-          echo "key=engine-stable-$commit-$recipe-emsdk$(cat engine/emsdk-version)" >> "$GITHUB_OUTPUT"
+          echo "${{ matrix.channel }} $commit, recipe $recipe, emsdk $(cat engine/emsdk-version)"
+          prefix=engine-${{ matrix.channel }}-$recipe-emsdk$(cat engine/emsdk-version)-
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         id: cache
         with:
           path: engine/dist
           key: ${{ steps.key.outputs.key }}
+          # a push makes do with an older commit's build of the same recipe; the night builds anew
+          restore-keys: ${{ github.event_name == 'push' && steps.key.outputs.prefix || '' }}
       - name: Tools for the engine
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-matched-key == ''
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq libpng-dev zlib1g-dev pkg-config python3-yaml
@@ -62,20 +77,42 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" install "$(cat engine/emsdk-version)"
           "$RUNNER_TEMP/emsdk/emsdk" activate "$(cat engine/emsdk-version)"
       - name: Engine
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-matched-key == ''
         run: |
           node_bin=$(dirname "$(command -v node)")
           . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           # emsdk_env puts its own node first, which is older than JSPI needs
-          PATH=$node_bin:$PATH sh engine/build.sh stable
+          PATH=$node_bin:$PATH sh engine/build.sh ${{ matrix.channel }}
       - name: Smoke test of the engine
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: node engine/smoke.mjs engine/dist/stable
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: node engine/smoke.mjs engine/dist/${{ matrix.channel }}
       - uses: actions/cache/save@v4
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-matched-key == ''
         with:
           path: engine/dist
           key: ${{ steps.key.outputs.key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.channel }}
+          path: engine/dist
+          retention-days: 1
+
+  publish-engine:
+    needs: engine
+    # one channel's failed build leaves that channel as it is live (publish.mjs)
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: isorun-engine-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          path: engine/dist
+          merge-multiple: true
       # the lock file is npm 10's (node 22, as the site's job): node 25's npm takes it for out of date
       - uses: actions/setup-node@v4
         with:
@@ -93,19 +130,21 @@ jobs:
       - name: Live check of the engine
         run: |
           base=https://isorun-engine.maciej-rosiek.workers.dev
-          want=$(node -p 'require("./engine/dist/stable/engine.json").build')
-          for i in 1 2 3 4 5 6; do
-            live=$(curl -fsS "$base/stable/engine.json" 2>/dev/null | node -p 'JSON.parse(require("fs").readFileSync(0)).build' 2>/dev/null || true)
-            [ "$live" = "$want" ] && break
-            [ "$i" = 6 ] && { echo "::error::$base/stable/engine.json is build '$live', not $want"; exit 1; }
-            sleep 10
+          for channel in stable trunk; do
+            want=$(node -p "require('./engine/dist/$channel/engine.json').build" 2>/dev/null || echo any)
+            for i in 1 2 3 4 5 6; do
+              live=$(curl -fsS "$base/$channel/engine.json" 2>/dev/null | node -p 'JSON.parse(require("fs").readFileSync(0)).build' 2>/dev/null || true)
+              [ -n "$live" ] && { [ "$want" = any ] || [ "$live" = "$want" ]; } && break
+              [ "$i" = 6 ] && { echo "::error::$base/$channel/engine.json is build '$live', not $want"; exit 1; }
+              sleep 10
+            done
+            echo "isorun-engine serves $channel $live"
           done
-          echo "isorun-engine serves stable $want"
 
   deploy:
     # after the engine, whose Worker the site binds; a failed engine build leaves the live engine
     # as it was, and the site deploys on it
-    needs: engine
+    needs: publish-engine
     if: ${{ !cancelled() && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -162,11 +201,13 @@ jobs:
           grep -q "^/native/ -> 301 $base/$" native.txt
           curl -fsS -o /dev/null -w '/audio/sfx/hit1.ogg -> %{http_code}\n' "$base/audio/sfx/hit1.ogg"
           # the engine: the page offers offline games when this is JSON (native/web/engine-bridge.ts)
-          curl -fsS -D engine.h -o engine.json "$base/engine/stable/engine.json"
-          grep -i '^content-type:' engine.h
-          grep -qi '^content-type: application/json' engine.h || { echo "::error::/engine/stable/engine.json is not JSON"; exit 1; }
-          build=$(node -p 'require("./engine.json").build')
-          echo "/engine/stable/engine.json -> 200, build $build ($(node -p 'require("./engine.json").version'))"
+          for channel in trunk stable; do
+            curl -fsS -D engine.h -o engine.json "$base/engine/$channel/engine.json"
+            grep -i '^content-type:' engine.h
+            grep -qi '^content-type: application/json' engine.h || { echo "::error::/engine/$channel/engine.json is not JSON"; exit 1; }
+            build=$(node -p 'require("./engine.json").build')
+            echo "/engine/$channel/engine.json -> 200, build $build ($(node -p 'require("./engine.json").version'))"
+          done
           # its biggest files: the wasm MIME (streaming compilation), kept for good, compressed
           for f in crawl.wasm crawl.data; do
             curl -fsS -o /dev/null -D "$f.h" -H 'Accept-Encoding: br, gzip' -w "/engine/builds/$build/$f -> %{http_code}, %{size_download} bytes\n" "$base/engine/builds/$build/$f"

@@ -87,10 +87,19 @@ async function painted(page) {
   return { size: shot.length, hash: createHash('sha1').update(shot).digest('hex').slice(0, 8) }
 }
 
-/** An offline game through the bridge: the engine boots in a worker and draws its first map. */
-function offlineGame(page) {
+/** The bridge's channels (channels.ts `ChannelView`), once it has read their pointers. */
+async function channels(page) {
+  return page.evaluate(async () => {
+    if (!globalThis.isorunEngine) return []
+    await globalThis.isorunEngine.loaded()
+    return JSON.parse(globalThis.isorunEngine.channels())
+  })
+}
+
+/** An offline game of a channel through the bridge: the engine boots in a worker and draws its first map. */
+function offlineGame(page, channel = 'stable') {
   return page.evaluate(
-    () =>
+    (channel) =>
       new Promise((resolve) => {
         const out = []
         let done = false
@@ -100,10 +109,13 @@ function offlineGame(page) {
             resolve(r)
           }
         }
+        const plays = JSON.parse(globalThis.isorunEngine.channels()).find((c) => c.channel === channel)?.plays
+        if (!plays) return finish({ ok: false, why: `no ${channel} to play` })
         const args = JSON.stringify(['-headless', '-webtiles-socket', 'bridge', '-name', 'WebSmoke'])
         const started = performance.now()
         const h = globalThis.isorunEngine.launch(
-          '/crawl-0.34~websmoke',
+          plays.build,
+          `${plays.saveDir}~websmoke`,
           args,
           '',
           (text) => {
@@ -117,6 +129,7 @@ function offlineGame(page) {
         h.control(JSON.stringify({ msg: 'attach', primary: true }))
         setTimeout(() => finish({ ok: false, why: 'timeout', tail: out.join('').slice(-500) }), 180_000)
       }),
+    channel,
   )
 }
 
@@ -127,8 +140,8 @@ try {
     check(loaded, `the page starts (${ms} ms)`)
     await page.waitForTimeout(3000)
     await page.screenshot({ path: join(OUT, 'home.png') })
-    const engine = await page.evaluate(async () => (globalThis.isorunEngine ? await globalThis.isorunEngine.channel() : null))
-    check(!!engine, `the engine is served (${engine ? JSON.parse(engine).label : 'none'})`)
+    const served = await channels(page)
+    check(served.some((c) => c.channel === 'stable' && c.plays), `the engine is served (${served.map((c) => `${c.channel} ${c.plays?.version}`).join(', ') || 'none'})`)
     const panics = log.filter((l) => /panicked|RuntimeError|pageerror/.test(l))
     check(panics.length === 0, `no panics on the home screen ${panics.slice(0, 3).join(' | ')}`)
     // a dev build sends none (client::visits)
@@ -169,23 +182,36 @@ try {
     check(result.ok, `an offline game starts in the worker (${result.ms ?? result.why} ms) ${result.tail ?? ''}`)
     await page.close()
   }
-  // the page and the engine kept on the device: an offline game brings the engine down whole
-  // (Play offline's row says ready offline), and with the network gone the page opens and plays
+  // the versions kept on the device: a game keeps nothing by itself; a download keeps a channel
+  // whole (its row says ready offline, and no update waits), a second channel's download keeps
+  // the first's, and with the network gone the page opens and plays each kept channel
   {
     const ctx = await browser.newContext()
     const { page, loaded } = await open('', ctx)
     check(loaded, 'the page starts to be kept')
-    check((await offlineGame(page)).ok, 'an offline game starts, to keep the engine')
-    const ready = await page.waitForFunction(() => globalThis.isorunEngine.kept() === 'ready', null, { timeout: 300_000 }).then(() => true, () => false)
-    check(ready, `the engine is kept on the device (${await page.evaluate(() => globalThis.isorunEngine.kept())})`)
+    const published = (await channels(page)).filter((c) => c.update).map((c) => c.channel)
+    check(published.includes('stable'), `stable is offered to download (${published.join(', ') || 'nothing'})`)
+    check((await offlineGame(page)).ok, 'an offline game plays from the network')
+    check(!(await channels(page)).some((c) => c.kept), 'a game keeps no version by itself')
+    const kept = []
+    for (const channel of published) {
+      await page.evaluate((c) => globalThis.isorunEngine.download(c, () => {}), channel)
+      const c = (await channels(page)).find((c) => c.channel === channel)
+      check(c?.kept && !c.update && !c.error, `${channel} is kept on the device (${JSON.stringify({ kept: c?.kept, update: c?.update?.build, error: c?.error })})`)
+      kept.push(channel)
+    }
+    const all = await channels(page)
+    check(kept.every((k) => all.find((c) => c.channel === k)?.kept), `every channel downloaded stays kept (${all.map((c) => `${c.channel} ${c.kept}`).join(', ')})`)
     await ctx.setOffline(true)
     await page.reload()
     const opened = await page.waitForFunction(() => !document.getElementById('loading'), null, { timeout: 120_000 }).then(() => true, () => false)
     check(opened, 'with no connection the page opens')
-    const engine = await page.evaluate(async () => (globalThis.isorunEngine ? await globalThis.isorunEngine.channel() : null))
-    check(!!engine, 'with no connection the engine is offered')
-    const result = await offlineGame(page)
-    check(result.ok, `with no connection an offline game starts (${result.ms ?? result.why} ms)`)
+    const offline = await channels(page)
+    check(kept.every((k) => offline.find((c) => c.channel === k)?.plays), `with no connection the kept versions are offered (${offline.map((c) => c.channel).join(', ') || 'none'})`)
+    for (const channel of kept) {
+      const result = await offlineGame(page, channel)
+      check(result.ok, `with no connection an offline game of ${channel} starts (${result.ms ?? result.why} ms)`)
+    }
     await page.screenshot({ path: join(OUT, 'offline.png') })
     await ctx.close()
   }
@@ -202,16 +228,15 @@ try {
     page.on('pageerror', (e) => log.push(`[pageerror] ${e.message}`))
     await page.goto(`${base}/`)
     await page.waitForFunction(() => !document.getElementById('loading') && globalThis.isorunEngine, null, { timeout: 120_000 })
-    const engine = await page.evaluate(async () => globalThis.isorunEngine.channel())
-    check(!!engine, 'a phone: the engine is served')
+    check((await channels(page)).some((c) => c.channel === 'stable'), 'a phone: the engine is served')
     // what the app sends crawl, and what crawl says
     await page.evaluate(() => {
       const e = globalThis.isorunEngine
       const launch = e.launch
       globalThis.__sent = []
       globalThis.__heard = ''
-      e.launch = (dir, args, rc, out, exit, err) => {
-        const h = launch(dir, args, rc, (t) => { globalThis.__heard += t; out(t) }, exit, err)
+      e.launch = (build, dir, args, rc, out, exit, err) => {
+        const h = launch(build, dir, args, rc, (t) => { globalThis.__heard += t; out(t) }, exit, err)
         const { control, keys } = h
         h.control = (json) => { globalThis.__sent.push(json); control(json) }
         h.keys = (text) => { globalThis.__sent.push(text); keys(text) }

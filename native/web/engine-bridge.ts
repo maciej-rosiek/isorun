@@ -7,16 +7,18 @@
  *
  * The engine base is `/engine/` on the page's origin (the dev server and the Worker serve
  * engine/dist there), or the page's `?engine=<url>`.
+ *
+ * Each channel (stable, trunk) plays the build kept on this device for it, or, online, the one
+ * published, from the network. A build is kept only when the player downloads it (`download`), and
+ * a newer one published is offered as an update beside it (channels.ts `channelView`).
  */
-import { RC_PATH, channelOf, type EngineInfo } from './engine/channels.js'
+import { CHANNELS, RC_PATH, channelView, type ChannelView, type EngineInfo } from './engine/channels.js'
 import { EngineKeeper } from './engine/keep.js'
 import { browserSaveBook } from './engine/saves.js'
 import type { FromWorker, ToWorker } from './engine/worker.js'
 
 const base = new URL(new URLSearchParams(location.search).get('engine') ?? '/engine/', location.href).href
 const saves = browserSaveBook()
-const CHANNEL = 'stable'
-const keeper = new EngineKeeper(base, CHANNEL)
 
 /** The service worker that keeps the page and the engine on this device (sw.js); browsers allow one only on a secure page. */
 function registerWorker() {
@@ -32,32 +34,67 @@ registerWorker()
  */
 const jspi = typeof (WebAssembly as unknown as { Suspending?: unknown }).Suspending === 'function'
 
-/** The stable build the page serves, as JSON for engine.rs; null when there is none, or the browser cannot run it. */
-async function channel(): Promise<string | null> {
-  if (!jspi) return null
+/** Each channel's engine.json as served now (with no connection, sw.js answers with the kept one), and the one kept. */
+const published = new Map<string, EngineInfo | null>()
+const kept = new Map<string, EngineInfo | null>()
+let appKept = false
+const keeper = new EngineKeeper(base, () => [...published.values()].filter((i): i is EngineInfo => !!i))
+
+/** A channel's engine.json; null when it is not published (404), or there is neither a connection nor a kept one. */
+async function pointer(channel: string): Promise<EngineInfo | null> {
   try {
-    const res = await fetch(new URL(`${CHANNEL}/engine.json`, base), { cache: 'no-cache' })
+    const res = await fetch(new URL(`${channel}/engine.json`, base), { cache: 'no-cache' })
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return null
-    info = (await res.json()) as EngineInfo
-    return JSON.stringify({ ...channelOf(info), version: info.version, base })
+    return (await res.json()) as EngineInfo
   } catch {
     return null
   }
 }
 
-let build: string | null = null
-let info: EngineInfo | null = null
-const builds = channel().then(async (c) => {
-  build = c ? (JSON.parse(c) as { build: string }).build : null
-  // a device that keeps the engine brings a new build down as the page opens
-  if (info && (await keeper.keeps())) void keeper.keep(info)
-  return c
-})
+/** Read every channel's pointers again: what is published, and what this device keeps. */
+async function refresh(waitForApp = false) {
+  if (!jspi) return
+  await Promise.all(
+    CHANNELS.map(async (c) => {
+      const [p, k] = await Promise.all([pointer(c), keeper.kept(c).catch(() => null)])
+      published.set(c, p)
+      kept.set(c, k)
+    }),
+  )
+  appKept = await keeper.appKept(waitForApp).catch(() => false)
+}
 
-/** The device's copy of the engine, for Play offline's row: `ready`, the percent coming down, or empty. */
-function kept(): string {
-  const s = keeper.now()
-  return s.kind === 'ready' ? 'ready' : s.kind === 'downloading' ? String(s.percent) : ''
+const loaded = refresh().then(() => keeper.sweep().catch(() => {}))
+
+/** Every channel this page plays or can download, as JSON for engine.rs (`ChannelView[]`). */
+function channels(): string {
+  const views = CHANNELS.map((channel) =>
+    channelView({
+      channel,
+      published: published.get(channel) ?? null,
+      kept: kept.get(channel) ?? null,
+      appKept,
+      progress: keeper.progress(channel),
+      error: keeper.error(channel),
+      downloadable: EngineKeeper.canKeep(),
+    }),
+  ).filter((v): v is ChannelView => !!v)
+  return JSON.stringify(views)
+}
+
+/** Keep a channel's published build on this device, and play it from then on; `onProgress` is called as it comes down. */
+async function download(channel: string, onProgress: () => void) {
+  const info = published.get(channel)
+  if (!info) return
+  const tick = setInterval(onProgress, 250)
+  try {
+    await keeper.keep(info)
+    kept.set(channel, await keeper.kept(channel).catch(() => null))
+    appKept = await keeper.appKept(true).catch(() => false)
+  } finally {
+    clearInterval(tick)
+    onProgress()
+  }
 }
 
 interface Handle {
@@ -71,10 +108,15 @@ interface Handle {
 /** How long a retired engine is given to save. */
 const RETIRE_MS = 3000
 
-function launch(saveDir: string, argsJson: string, rc: string, onOutput: (t: string) => void, onExit: (c: number) => void, onError: (m: string) => void): Handle {
-  if (!build) throw new Error('no offline engine')
-  // the first offline game on this device keeps the engine from now on
-  if (info) void keeper.keep(info)
+function launch(
+  build: string,
+  saveDir: string,
+  argsJson: string,
+  rc: string,
+  onOutput: (t: string) => void,
+  onExit: (c: number) => void,
+  onError: (m: string) => void,
+): Handle {
   const args = JSON.parse(argsJson) as string[]
   if (rc) args.push('-rc', RC_PATH)
   const worker = new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' })
@@ -118,8 +160,11 @@ function launch(saveDir: string, argsJson: string, rc: string, onOutput: (t: str
 }
 
 const isorunEngine = {
-  channel: () => builds,
-  kept,
+  base: () => base,
+  loaded: () => loaded,
+  channels,
+  refresh: () => refresh(),
+  download,
   saveInfo: (dir: string) => saves.info(dir).catch(() => null),
   noteSave: (dir: string, fields: string) => saves.note(dir, JSON.parse(fields) as Record<string, unknown>),
   launch,

@@ -334,7 +334,7 @@ impl FrontEnd {
         };
         let mut r = Row::new("play-offline", "Play offline", ">", hint, Act::PlayOffline(account, build.game_id())).sub(sub);
         r.fine = offline_fine(channel);
-        r.dot = channels.iter().any(|c| c.update.is_some() && c.installed.is_some());
+        r.dot = channels.iter().any(|c| c.has_update());
         r.also.push(Beside {
             id: "offline-versions".into(),
             label: "(versions)".into(),
@@ -380,16 +380,21 @@ impl FrontEnd {
             r.fine = offline_fine(&c);
             if c.installed.is_some() && c.downloadable && c.progress.is_none() {
                 if let Some(u) = &c.update {
-                    r.also.push(Beside {
-                        id: format!("update:{}", c.channel),
-                        label: format!("(update, {})", words::size(c.size)),
-                        title: format!(
-                            "Download {} and play it from now on. Your saved game carries over.",
-                            words::engine_build(&u.crawl_version).unwrap_or(u.label())
-                        ),
-                        act: Act::DownloadEngine(c.channel.clone()),
-                    });
-                    r.dot = true;
+                    // on the web a version not downloaded plays from the network: its download
+                    // keeps it for no connection, and is no update
+                    let (label, title) = if c.kept {
+                        (
+                            format!("(update, {})", words::size(c.size)),
+                            format!(
+                                "Download {} and play it from now on. Your saved game carries over.",
+                                words::engine_build(&u.crawl_version).unwrap_or(u.label())
+                            ),
+                        )
+                    } else {
+                        (format!("(download, {})", words::size(c.size)), format!("Keep {label} on this device, to play it with no connection."))
+                    };
+                    r.also.push(Beside { id: format!("update:{}", c.channel), label, title, act: Act::DownloadEngine(c.channel.clone()) });
+                    r.dot = c.kept;
                 }
             }
             if let Some(e) = &c.error {
@@ -1008,7 +1013,7 @@ fn offline_channel_of(game_id: &str) -> Option<isorun_client::engine::ChannelSta
 /// The row under an offline account's games that leads to the versions, with a dot for an update.
 fn offline_versions_row() -> Row {
     let channels = isorun_client::engine::channels();
-    let updates: Vec<String> = channels.iter().filter(|c| c.installed.is_some() && c.update.is_some()).map(|c| words::channel_label(&c.channel)).collect();
+    let updates: Vec<String> = channels.iter().filter(|c| c.has_update()).map(|c| words::channel_label(&c.channel)).collect();
     let mut r = Row::new("offline-versions", "Offline versions", "+", "Stable and trunk on this device: download, update, play.", Act::OfflineVersions);
     r.sub = if updates.is_empty() { None } else { Some(format!("An update for {}", updates.join(" and "))) };
     r.dot = !updates.is_empty();

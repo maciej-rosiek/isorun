@@ -79,17 +79,22 @@ offers offline games where `/engine/stable/engine.json` answers with JSON and
 the browser has JSPI (`native/web/engine-bridge.ts`).
 
 `.github/workflows/isorun-cloudflare.yml` deploys it, before the site, on
-every push to `main` and nightly. Its `engine` job builds the stable channel
-on GitHub (`build.sh stable`, about eight minutes with its tools: emsdk at `emsdk-version`,
-node at `.node-version`, PyYAML, libpng and zlib for tilegen), cached by
-crawl's stable commit, the recipe (`recipe.mjs`) and the emsdk version, so a
-run builds only when one of them moved: a new stable commit upstream, which
-the nightly run picks up, or a change to `patches/`, `wasm/` or `build.sh`.
-A new build is played under node (`smoke.mjs`) before it is published; a
-failed build or smoke publishes nothing, so players keep the build they have,
-and the site still deploys on it. Then `publish.mjs` deploys it, and the job
-checks that the Worker serves the new `stable/engine.json`. The same
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets as the site's.
+every push to `main` and nightly. Its `engine` job builds each channel in a
+job of its own on GitHub (`build.sh stable`, `build.sh trunk`, about eight
+minutes each with their tools: emsdk at `emsdk-version`, node at
+`.node-version`, PyYAML, libpng and zlib for tilegen), cached by crawl's
+commit of the channel, the recipe (`recipe.mjs`) and the emsdk version, so a
+run builds only when one of them moved: a new commit upstream, which the
+nightly run picks up (trunk's moves most days), or a change to `patches/`,
+`wasm/` or `build.sh`. A push whose channel's commit moved since the night
+takes the newest build cached for the same recipe and emsdk instead of
+waiting on a build. A new build is played under node (`smoke.mjs`) before it
+is published; a failed build or smoke publishes nothing of that channel, so
+players keep the build they have, and the site still deploys on it. Then the
+`publish-engine` job gathers both channels' builds, `publish.mjs` deploys
+them, and the job checks that the Worker serves each channel's new
+`engine.json`. The same `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+secrets as the site's.
 
 By hand:
 
@@ -98,8 +103,8 @@ engine/build.sh stable && node engine/publish.mjs
 ```
 
 A deploy replaces every file, so `publish.mjs` stages what was built here
-and copies any channel that was not from the live Worker (trunk, if it was
-ever published), into `engine/.publish`, which is what Wrangler uploads, and
+and copies any channel that was not from the live Worker, into
+`engine/.publish`, which is what Wrangler uploads, and
 checks Cloudflare's limits first: every file under 25 MiB (the largest,
 `crawl.data` and `crawl.wasm`, are about 12 MB) and at most 20,000 files a
 version (a channel is about 50). Only files whose content Cloudflare does not

@@ -2,6 +2,7 @@
 //! (`native/web/engine-bridge.ts`, which runs `native/web/engine/worker.ts`).
 
 use super::*;
+use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -10,21 +11,31 @@ use wasm_bindgen::JsCast;
 
 #[wasm_bindgen]
 extern "C" {
-    /// The build the page serves (`<engine base>/stable/engine.json`), as JSON: `{id, label,
-    /// commit, build, gamedata, saveDir, version, base}`; null when there is none.
-    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = channel)]
-    fn js_channel() -> Result<js_sys::Promise, JsValue>;
+    /// The engine base, `<origin>/engine/`.
+    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = base)]
+    fn js_base() -> Result<String, JsValue>;
+    /// Resolves once the channels' pointers are read as the page opens.
+    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = loaded)]
+    fn js_loaded() -> Result<js_sys::Promise, JsValue>;
+    /// Every channel the page plays or can download, as JSON (channels.ts `ChannelView[]`).
+    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = channels)]
+    fn js_channels() -> Result<String, JsValue>;
+    /// Read the channels' pointers again.
+    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = refresh)]
+    fn js_refresh() -> Result<js_sys::Promise, JsValue>;
+    /// Keep a channel's published build on this device; `on_progress` is called as it comes down.
+    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = download)]
+    fn js_download(channel: &str, on_progress: &js_sys::Function) -> Result<js_sys::Promise, JsValue>;
     /// The save waiting in a save folder (an IndexedDB database), in the lobby's words, or null.
     #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = saveInfo)]
     fn js_save_info(dir: &str) -> Result<js_sys::Promise, JsValue>;
-    /// The device's copy of the engine: `ready`, the percent coming down, or empty.
-    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = kept)]
-    fn js_kept() -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = noteSave)]
     fn js_note_save(dir: &str, fields: &str) -> Result<(), JsValue>;
-    /// Start crawl in a worker: `{control(json), keys(text), terminate(), retire()}`.
+    /// Start a build (its directory under `builds/`) in a worker: `{control(json), keys(text),
+    /// terminate(), retire()}`.
     #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = launch)]
     fn js_launch(
+        build: &str,
         save_dir: &str,
         args: &str,
         rc: &str,
@@ -34,18 +45,45 @@ extern "C" {
     ) -> Result<JsValue, JsValue>;
 }
 
-struct Channel {
-    build: Build,
-    /// Where its gamedata is served: `<engine base>gamedata/<version>/`.
-    gamedata_url: String,
+/// One build as the page plays it (channels.ts `BuildView`).
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildView {
+    /// Its directory under the engine base's `builds/`.
+    build: String,
+    gamedata: String,
+    version: String,
     /// The slot's save folder (`/crawl-0.34`), before the profile's suffix.
     save_dir: String,
 }
 
+/// A channel as the page tells it (channels.ts `ChannelView`).
+#[derive(Deserialize)]
+struct ChannelView {
+    channel: String,
+    plays: Option<BuildView>,
+    update: Option<BuildView>,
+    size: u64,
+    kept: bool,
+    progress: Option<f64>,
+    error: Option<String>,
+    downloadable: bool,
+}
+
+impl BuildView {
+    fn build(&self, channel: &str) -> Build {
+        Build { channel: channel.into(), version: self.gamedata.clone(), crawl_version: self.version.clone() }
+    }
+}
+
+/// How often [`check_updates`] reads the pointers again.
+const CHECK_EVERY: f64 = 600.0;
+
 // The page has one thread: the state lives in thread-locals, the platform's Send bounds are
 // met by what is behind them.
 thread_local! {
-    static CHANNEL: RefCell<Option<Rc<Channel>>> = const { RefCell::new(None) };
+    static BASE: RefCell<String> = const { RefCell::new(String::new()) };
+    static CHECKED: RefCell<Option<f64>> = const { RefCell::new(None) };
     static GAMEDATA: RefCell<Gamedata> = RefCell::new(Gamedata::default());
 }
 
@@ -58,53 +96,90 @@ struct Gamedata {
 }
 
 pub(super) async fn init() {
-    let Ok(promise) = js_channel() else {
+    let (Ok(base), Ok(loaded)) = (js_base(), js_loaded()) else {
         log::info!("no isorunEngine on the page: no offline play");
         return;
     };
-    let Ok(value) = wasm_bindgen_futures::JsFuture::from(promise).await else { return };
-    let Some(text) = value.as_string() else { return };
-    let Ok(c) = serde_json::from_str::<Value>(&text) else { return };
-    let s = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let build = Build { channel: "stable".into(), version: s("gamedata"), crawl_version: s("version") };
-    let channel = Channel { gamedata_url: format!("{}gamedata/{}/", s("base"), build.version), save_dir: s("saveDir"), build };
-    CHANNEL.with(|ch| *ch.borrow_mut() = Some(Rc::new(channel)));
+    BASE.with(|b| *b.borrow_mut() = base);
+    let _ = wasm_bindgen_futures::JsFuture::from(loaded).await;
+    CHECKED.with(|c| *c.borrow_mut() = Some(crate::platform::seconds()));
 }
 
-fn channel() -> Option<Rc<Channel>> {
-    CHANNEL.with(|c| c.borrow().clone())
+fn views() -> Vec<ChannelView> {
+    js_channels().ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// The build a channel plays now, for a build the lobby offered.
+fn playing(b: &Build) -> Option<BuildView> {
+    views().into_iter().find(|v| v.channel == b.channel).and_then(|v| v.plays).filter(|p| p.gamedata == b.version)
 }
 
 pub(super) fn builds() -> Vec<Build> {
-    channel().map(|c| vec![c.build.clone()]).unwrap_or_default()
+    views().into_iter().filter_map(|v| v.plays.map(|p| p.build(&v.channel))).collect()
 }
 
 pub(super) fn channels() -> Vec<ChannelState> {
-    let kept = js_kept().ok();
-    let progress = kept.as_deref().and_then(|k| k.parse().ok());
-    builds()
+    views()
         .into_iter()
-        .map(|b| ChannelState { channel: b.channel.clone(), installed: Some(b), kept: kept.as_deref() == Some("ready"), progress, ..Default::default() })
+        .map(|v| ChannelState {
+            installed: v.plays.map(|p| p.build(&v.channel)),
+            update: v.update.map(|u| u.build(&v.channel)),
+            size: v.size,
+            progress: v.progress.map(|p| p.clamp(0.0, 100.0) as u8),
+            kept: v.kept,
+            error: v.error,
+            downloadable: v.downloadable,
+            channel: v.channel,
+        })
         .collect()
 }
 
-pub(super) fn download(_channel: &str, _wake: Wake) {}
+pub(super) fn download(channel: &str, wake: Wake) {
+    let on_progress = Closure::<dyn FnMut()>::new({
+        let wake = wake.clone();
+        move || wake()
+    });
+    let Ok(promise) = js_download(channel, on_progress.as_ref().unchecked_ref()) else { return };
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+        drop(on_progress);
+        wake();
+    });
+}
 
-pub(super) fn check_updates(_wake: Wake) {}
+pub(super) fn check_updates(wake: Wake) {
+    let now = crate::platform::seconds();
+    let due = CHECKED.with(|c| {
+        let mut c = c.borrow_mut();
+        let due = c.is_none_or(|t| now - t >= CHECK_EVERY);
+        if due {
+            *c = Some(now);
+        }
+        due
+    });
+    if !due {
+        return;
+    }
+    let Ok(promise) = js_refresh() else { return };
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+        wake();
+    });
+}
 
 /// The profile's save folder (channels.ts `profileSaveDir`).
-fn profile_save_dir(c: &Channel, user: &str) -> String {
+fn profile_save_dir(b: &BuildView, user: &str) -> String {
     let p = user.to_lowercase();
     if p == crate::servers::DEFAULT_PROFILE.to_lowercase() {
-        c.save_dir.clone()
+        b.save_dir.clone()
     } else {
-        format!("{}~{p}", c.save_dir)
+        format!("{}~{p}", b.save_dir)
     }
 }
 
-pub(super) fn save_info(_b: &Build, user: &str, reply: SaveReply) {
-    let Some(c) = channel() else { return reply(None) };
-    let Ok(promise) = js_save_info(&profile_save_dir(&c, user)) else { return reply(None) };
+pub(super) fn save_info(b: &Build, user: &str, reply: SaveReply) {
+    let Some(b) = playing(b) else { return reply(None) };
+    let Ok(promise) = js_save_info(&profile_save_dir(&b, user)) else { return reply(None) };
     wasm_bindgen_futures::spawn_local(async move {
         let found = wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_string());
         reply(found);
@@ -118,7 +193,7 @@ pub(super) fn note_save(save_dir: &str, fields: &Value) {
 /// Fetch the build's gamedata into memory (the session reads it with `gamedata_file`); false
 /// while it is on its way.
 pub(super) fn gamedata_ready(version: &str, wake: Wake) -> bool {
-    let Some(c) = channel() else { return true };
+    let url = BASE.with(|b| format!("{}gamedata/{version}/", b.borrow()));
     GAMEDATA.with(|g| {
         let mut g = g.borrow_mut();
         if g.version == version && g.error.is_none() && g.requests.is_empty() && !g.files.is_empty() {
@@ -127,7 +202,7 @@ pub(super) fn gamedata_ready(version: &str, wake: Wake) -> bool {
         *g = Gamedata { version: version.to_string(), ..Default::default() };
         for f in isorun_gamedata::gamedata_files() {
             let wake = wake.clone();
-            let request = crate::platform::http::get(&format!("{}{f}", c.gamedata_url), move || wake());
+            let request = crate::platform::http::get(&format!("{url}{f}"), move || wake());
             g.requests.push((f, request));
         }
         false
@@ -221,9 +296,9 @@ impl Process for Worker {
     }
 }
 
-pub(super) fn launch(_b: &Build, user: &str, extra: Vec<String>, rc: &str, wake: Wake) -> Result<(Box<dyn Process>, String), String> {
-    let c = channel().ok_or("no offline engine")?;
-    let save_dir = profile_save_dir(&c, user);
+pub(super) fn launch(b: &Build, user: &str, extra: Vec<String>, rc: &str, wake: Wake) -> Result<(Box<dyn Process>, String), String> {
+    let build = playing(b).ok_or("no offline engine")?;
+    let save_dir = profile_save_dir(&build, user);
     // the rc file is put in place by the bridge (rc.ts RC_PATH) when there is one
     let mut args: Vec<String> = vec!["-headless".into(), "-webtiles-socket".into(), "bridge".into(), "-name".into(), user.into()];
     args.extend(extra);
@@ -251,7 +326,8 @@ pub(super) fn launch(_b: &Build, user: &str, extra: Vec<String>, rc: &str, wake:
         w();
     });
     let args = serde_json::to_string(&args).unwrap_or_default();
-    let handle = js_launch(&save_dir, &args, rc, on_output.as_ref().unchecked_ref(), on_exit.as_ref().unchecked_ref(), on_error.as_ref().unchecked_ref())
-        .map_err(|e| format!("{e:?}"))?;
+    let handle =
+        js_launch(&build.build, &save_dir, &args, rc, on_output.as_ref().unchecked_ref(), on_exit.as_ref().unchecked_ref(), on_error.as_ref().unchecked_ref())
+            .map_err(|e| format!("{e:?}"))?;
     Ok((Box::new(Worker { handle, inbox, _callbacks: [on_output, on_exit, on_error] }), save_dir))
 }

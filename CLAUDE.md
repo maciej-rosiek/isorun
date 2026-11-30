@@ -138,10 +138,11 @@ then checks the live page. The Worker serves:
   `engine/DEPLOYMENT.md`, also at https://isorun-engine.maciej-rosiek.workers.dev) through the
   `ENGINE` service binding, so the page offers Play on this device (the WebAssembly crawl, saves
   in IndexedDB) in a browser with JSPI (Chrome and Edge 137+; elsewhere no offline games). The
-  same workflow's `engine` job deploys it before the site, and nightly: it builds the stable
-  channel on GitHub (`engine/build.sh stable`), cached by crawl's stable commit, the recipe
-  (`node engine/recipe.mjs`) and the emsdk version, plays it (`engine/smoke.mjs`) and publishes it
-  (`engine/publish.mjs`, which checks the 25 MiB a file and 20,000 files limits).
+  same workflow deploys it before the site, and nightly: its `engine` jobs build the stable and
+  trunk channels on GitHub (`engine/build.sh <channel>`), each cached by crawl's commit of the
+  channel, the recipe (`node engine/recipe.mjs`) and the emsdk version, and play them
+  (`engine/smoke.mjs`); `publish-engine` publishes both (`engine/publish.mjs`, which checks the
+  25 MiB a file and 20,000 files limits). The page downloads a channel only when the player asks.
 
 `wrangler dev` (no login needed) serves the Worker and `native/web/dist` locally; with the engine's
 Worker in a second `wrangler dev -c engine/wrangler.jsonc` (each in its own process: the binding

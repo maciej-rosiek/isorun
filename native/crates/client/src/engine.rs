@@ -735,6 +735,14 @@ pub struct ChannelState {
     pub downloadable: bool,
 }
 
+impl ChannelState {
+    /// Whether a newer build waits beside the one kept: an update. On the web a channel not
+    /// downloaded plays from the network, and its download is the first, not an update.
+    pub fn has_update(&self) -> bool {
+        self.kept && self.installed.is_some() && self.update.is_some()
+    }
+}
+
 /// Every channel this device has or can download, in [`CHANNELS`] order.
 pub fn channels() -> Vec<ChannelState> {
     host::channels()

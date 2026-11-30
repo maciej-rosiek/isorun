@@ -120,3 +120,75 @@ export function saveFiles(idb: IDBFactory, name: string): Promise<string[] | nul
     }
   })
 }
+
+/** The channels a device plays offline: the newest release, and the development. */
+export const CHANNELS = ['stable', 'trunk'] as const
+
+/** One build as the app plays it (engine.rs `web`). */
+export interface BuildView {
+  /** Its directory under the engine base's `builds/`. */
+  build: string
+  gamedata: string
+  /** crawl's own version string. */
+  version: string
+  /** The slot's save directory, before the profile's suffix. */
+  saveDir: string
+}
+
+/** A channel as the app shows it (engine.rs `web`, `ChannelState`). */
+export interface ChannelView {
+  channel: string
+  /** The build its games play: the one kept on this device, else the one published, from the network. */
+  plays: BuildView | null
+  /** The build published, when it is not the one kept: what a download brings down. */
+  update: BuildView | null
+  /** The bytes of that download. */
+  size: number
+  /** Whether the build it plays is kept on this device, with the app, so it plays with no connection. */
+  kept: boolean
+  /** The download under way, in percent. */
+  progress: number | null
+  /** Why the last download stopped short. */
+  error: string | null
+  /** Whether this browser can keep a build at all (Cache Storage, on a secure page). */
+  downloadable: boolean
+}
+
+/** What the page knows of a channel. */
+export interface ChannelFacts {
+  channel: string
+  /** The channel's engine.json as served now; null when it is not published, or there is no connection. */
+  published: EngineInfo | null
+  /** The pointer of the build kept on this device (engine/keep.ts). */
+  kept: EngineInfo | null
+  /** Whether the service worker keeps the app itself: without it the page does not open with no connection. */
+  appKept: boolean
+  progress: number | null
+  error: string | null
+  downloadable: boolean
+}
+
+function buildView(info: EngineInfo): BuildView {
+  return { build: buildOf(info), gamedata: info.gamedata, version: info.version, saveDir: channelOf(info).saveDir }
+}
+
+/**
+ * A channel's view, or null for one neither published nor kept. A kept build is what the channel
+ * plays, also online while a newer one is published: a kept trunk changes under the player's saves
+ * only when they download the update.
+ */
+export function channelView(f: ChannelFacts): ChannelView | null {
+  const plays = f.kept ?? f.published
+  if (!plays) return null
+  const update = f.published && (!f.kept || buildOf(f.kept) !== buildOf(f.published)) ? f.published : null
+  return {
+    channel: f.channel,
+    plays: buildView(plays),
+    update: update && buildView(update),
+    size: update ? update.files.reduce((n, [, size]) => n + size, 0) : 0,
+    kept: !!f.kept && f.appKept,
+    progress: f.progress,
+    error: f.error,
+    downloadable: f.downloadable,
+  }
+}
