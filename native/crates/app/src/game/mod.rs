@@ -221,8 +221,10 @@ pub struct GameScreen {
     landings: HashMap<u64, Landing>,
     next_token: u64,
     last_mode: Mode,
+    /// X's actions as tabs: the one up last, which X opens again until the player moves (`forget_tabs`)
     action_tab_up: ActionTabId,
     action_turn: Option<ActionTurn>,
+    /// the pack's page last up, which Y opens it on again until the player moves (`forget_tabs`)
     pack_page: Option<String>,
     pack_row: HashMap<String, i64>,
     pack_return: Option<(String, bool)>,
@@ -1156,6 +1158,7 @@ impl GameScreen {
             self.last_level = level;
             let moved = self.last_pos != Some(p);
             if moved || new_level {
+                self.forget_tabs();
                 let (dx, dy) = self.last_pos.map_or((0, 0), |l| (p.0 - l.0, p.1 - l.1));
                 let same_level = !new_level && self.last_pos.is_some() && (dx, dy) != (0, 0);
                 // a level change or a long jump (a teleport): the view is put on the player at
@@ -1299,6 +1302,15 @@ impl GameScreen {
         }
         self.action_turn = None;
         self.parts.client = Some(ClientMenu::actions(turn.target, Some(text)));
+    }
+
+    /// The player stepped on (or changed level): X opens on Spells and Y on Gear's first row again.
+    /// The tab and row kept are for doing the same thing again where you stand, a scroll of identify
+    /// read after another.
+    fn forget_tabs(&mut self) {
+        self.action_tab_up = ActionTabId::Spells;
+        self.pack_page = None;
+        self.pack_row.clear();
     }
 
     /// The pack's page and row, kept as the player leaves them, so Y brings the pack back where it was.

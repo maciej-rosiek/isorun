@@ -4,6 +4,7 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- X and Y open on Spells and Gear again once you move, and where you left them while you stand still.
 - While you aim Airstrike, the open cells round the target show green instead of vanishing.
 - Bookcases, torches and windows no longer lend their look to the stone of door frames and stair pits: the level's commonest masonry does.
 - Hold RB to reach with a polearm (crawl's v): the pad shows Reach beside Fire whenever a reach weapon has a target, and the aim says Reach or Hit where it said Fire.
