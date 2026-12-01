@@ -29,6 +29,12 @@ extern "C" {
     /// The save waiting in a save folder (an IndexedDB database), in the lobby's words, or null.
     #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = saveInfo)]
     fn js_save_info(dir: &str) -> Result<js_sys::Promise, JsValue>;
+    /// Every morgue an offline profile's games left on this device, as JSON `[{file, text}]`.
+    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = morgues)]
+    fn js_morgues(profile: &str) -> Result<js_sys::Promise, JsValue>;
+    /// The morgue a game's end named (`game_ended` `dump`), or null.
+    #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = readDump)]
+    fn js_read_dump(dump: &str) -> Result<js_sys::Promise, JsValue>;
     #[wasm_bindgen(catch, js_namespace = isorunEngine, js_name = noteSave)]
     fn js_note_save(dir: &str, fields: &str) -> Result<(), JsValue>;
     /// Start a build (its directory under `builds/`) in a worker: `{control(json), keys(text),
@@ -185,6 +191,21 @@ pub(super) fn save_info(b: &Build, user: &str, reply: SaveReply) {
     wasm_bindgen_futures::spawn_local(async move {
         let found = wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_string());
         reply(found);
+    });
+}
+
+pub(super) fn morgues(profile: &str, reply: MorguesReply) {
+    let Ok(promise) = js_morgues(profile) else { return reply(Vec::new()) };
+    wasm_bindgen_futures::spawn_local(async move {
+        let json = wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_string());
+        reply(json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default());
+    });
+}
+
+pub(super) fn read_dump(dump: &str, reply: SaveReply) {
+    let Ok(promise) = js_read_dump(dump) else { return reply(None) };
+    wasm_bindgen_futures::spawn_local(async move {
+        reply(wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_string()));
     });
 }
 

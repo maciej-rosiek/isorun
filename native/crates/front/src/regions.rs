@@ -81,7 +81,8 @@ impl FrontEnd {
                         ui.label(egui::RichText::new(format!("Could not read it here ({why}).")).color(INK_DIM).font(egui::FontId::new(m.rem, m.faces.text())));
                     }
                     Some(Ok(text)) => {
-                        let mut job = egui::text::LayoutJob::single_section(text.clone(), Style::new(1.05 * m.rem, m.faces.text(), C14).format());
+                        // a morgue's columns line up only in a face whose every character is as wide as the next
+                        let mut job = egui::text::LayoutJob::single_section(text.clone(), Style::new(0.95 * m.rem, isorun_ui::fonts::fixed(), C14).format());
                         job.wrap.max_width = w;
                         ui.label(job);
                     }

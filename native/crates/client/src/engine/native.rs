@@ -321,6 +321,51 @@ pub(super) fn save_info(b: &Build, user: &str, reply: SaveReply) {
     reply(found);
 }
 
+/// Whether a slot's save folder (`save_dir`) is `profile`'s: `crawl-<slot>` for the default
+/// profile, `crawl-<slot>~<profile>` for the others.
+fn profile_owns(profile: &str, folder: &str) -> bool {
+    let p = profile.to_lowercase();
+    if !folder.starts_with("crawl-") {
+        return false;
+    }
+    match folder.split_once('~') {
+        Some((_, owner)) => p != DEFAULT_PROFILE.to_lowercase() && owner == p,
+        None => p == DEFAULT_PROFILE.to_lowercase(),
+    }
+}
+
+fn is_morgue_file(name: &str) -> bool {
+    let Some(stem) = name.strip_prefix("morgue-").and_then(|n| n.strip_suffix(".txt")) else { return false };
+    let b = stem.as_bytes();
+    b.len() > 16 && b[b.len() - 16] == b'-' && b[b.len() - 7] == b'-' && b[b.len() - 15..].iter().enumerate().all(|(i, c)| i == 8 || c.is_ascii_digit())
+}
+
+/// Every morgue of `profile`'s, in every slot's save folder, read whole.
+pub(super) fn morgues(profile: &str, reply: MorguesReply) {
+    let base = crate::platform::storage::data_dir().unwrap_or_else(std::env::temp_dir).join("saves");
+    let mut found = Vec::new();
+    for folder in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+        if !profile_owns(profile, &folder.file_name().to_string_lossy()) {
+            continue;
+        }
+        for file in std::fs::read_dir(folder.path().join("morgue")).into_iter().flatten().flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            if !is_morgue_file(&name) {
+                continue;
+            }
+            if let Ok(bytes) = std::fs::read(file.path()) {
+                found.push(DeviceMorgue { file: name, text: String::from_utf8_lossy(&bytes).into_owned() });
+            }
+        }
+    }
+    reply(found);
+}
+
+/// The morgue a game's end named: its path in the save folder, less `.txt`.
+pub(super) fn read_dump(dump: &str, reply: SaveReply) {
+    reply(std::fs::read(format!("{dump}.txt")).ok().map(|b| String::from_utf8_lossy(&b).into_owned()));
+}
+
 pub(super) fn note_save(save_dir: &str, fields: &Value) {
     if let Some(desc) = save_desc(fields) {
         crate::platform::storage::set_raw(&format!("{SAVE_NOTE_KEY}{save_dir}"), Some(&serde_json::to_string(&desc).unwrap_or_default()));
@@ -768,4 +813,29 @@ pub(super) fn launch(b: &Build, user: &str, extra: Vec<String>, rc: &str, wake: 
     }
     let process = Child_ { child, input, run_dir, morgue, started, status: None, output: rx, _stdin: stdin, engine: i.dir };
     Ok((Box::new(process), save_dir.display().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_morgue_file, profile_owns};
+
+    #[test]
+    fn a_profiles_save_folders_are_its_own_in_every_slot() {
+        assert!(profile_owns("Player", "crawl-0.34"));
+        assert!(profile_owns("player", "crawl-git"));
+        assert!(!profile_owns("Player", "crawl-0.34~kai"));
+        assert!(profile_owns("Kai", "crawl-0.34~kai"));
+        assert!(!profile_owns("Kai", "crawl-0.34"));
+        assert!(!profile_owns("Kai", "crawl-0.34~kaia"));
+        assert!(!profile_owns("Player", "rc"));
+    }
+
+    #[test]
+    fn only_a_morgue_proper_is_a_morgue() {
+        assert!(is_morgue_file("morgue-Kai-20261025-153000.txt"));
+        assert!(is_morgue_file("morgue-a-b-20261025-153000.txt"));
+        assert!(!is_morgue_file("morgue-Kai.txt"));
+        assert!(!is_morgue_file("morgue-Kai-20261025-153000.lst"));
+        assert!(!is_morgue_file("crash-Kai-20261025-153000.txt"));
+    }
 }

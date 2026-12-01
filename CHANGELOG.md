@@ -4,6 +4,7 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- Morgues: every account (Accounts › morgues) lists the games it has finished, on a server or on this device, with the score, the character, how and where it ended; sort them by date or by score for your high scores, and open any morgue to read it, its columns lined up. An offline game's morgue reads from the end screen too.
 - X and Y open on Spells and Gear again once you move, and where you left them while you stand still.
 - While you aim Airstrike, the open cells round the target show green instead of vanishing.
 - Bookcases, torches and windows no longer lend their look to the stone of door frames and stair pits: the level's commonest masonry does.

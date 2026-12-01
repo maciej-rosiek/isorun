@@ -14,6 +14,7 @@
  */
 import { CHANNELS, RC_PATH, channelView, type ChannelView, type EngineInfo } from './engine/channels.js'
 import { EngineKeeper } from './engine/keep.js'
+import { profileMorgues, readDump } from './engine/morgues.js'
 import { browserSaveBook } from './engine/saves.js'
 import type { FromWorker, ToWorker } from './engine/worker.js'
 
@@ -167,6 +168,10 @@ const isorunEngine = {
   download,
   saveInfo: (dir: string) => saves.info(dir).catch(() => null),
   noteSave: (dir: string, fields: string) => saves.note(dir, JSON.parse(fields) as Record<string, unknown>),
+  /** every morgue an offline profile's games left on this device, as JSON `[{file, text}]` */
+  morgues: (profile: string) => profileMorgues(profile).then((m) => JSON.stringify(m), () => '[]'),
+  /** the morgue a game's end named (`game_ended` `dump`), or null */
+  readDump: (dump: string) => readDump(dump).catch(() => null),
   launch,
 }
 

@@ -134,6 +134,8 @@ pub enum View {
     Controls,
     Accounts,
     Versions,
+    /// An account's Morgues: every game it has finished, and how it ended.
+    Morgues,
     /// The offline versions: stable and trunk on this device, to download, update and play.
     Offline,
     Rc,
@@ -213,6 +215,14 @@ pub enum Act {
     ChooseAccount(Account),
     Rc(Account, Option<String>),
     Versions(Account),
+    /// An account's Morgues.
+    Morgues(Account),
+    /// Morgues the newest first, or the best scores first.
+    MorgueSort,
+    /// A game of the Morgues on show, by when it ended.
+    ReadMorgue(String),
+    /// The morgue an offline game's end named: a path on this device.
+    ExitDeviceDump(String),
     LoginAs(Account),
     Remove(Account),
     AskDelete(Account),
@@ -482,6 +492,7 @@ pub struct FrontEnd {
     pub(crate) adding: Option<ServerInfo>,
     pub(crate) deleting: Option<Account>,
     pub(crate) versions_of: Option<Account>,
+    pub(crate) morgues: Option<crate::morgues::MorgueBook>,
     pub(crate) rc: Option<RcEdit>,
     /// the pad's on-screen keyboard over a field or the rc file
     pub(crate) osk: crate::osk::FrontOsk,
@@ -491,6 +502,8 @@ pub struct FrontEnd {
     pub(crate) doc: Option<(String, Option<String>, DocBody, View)>,
     pub(crate) doc_text: Option<Result<String, String>>,
     doc_request: Option<http::Request>,
+    /// a document read from this device (an offline game's morgue), once it is
+    doc_device: Option<Arc<Mutex<Option<Option<String>>>>>,
     pub(crate) doc_links: Vec<(String, String)>,
     pub(crate) doc_scroll: Option<f32>,
     pub(crate) doc_offset: f32,
@@ -558,6 +571,7 @@ impl FrontEnd {
             adding: None,
             deleting: None,
             versions_of: None,
+            morgues: None,
             rc: None,
             osk: Default::default(),
             servers_from: View::Accounts,
@@ -566,6 +580,7 @@ impl FrontEnd {
             doc: None,
             doc_text: None,
             doc_request: None,
+            doc_device: None,
             doc_links: Vec::new(),
             doc_scroll: None,
             doc_offset: 0.0,
@@ -1104,13 +1119,20 @@ impl FrontEnd {
         }
         self.poll_where();
         self.poll_doc();
+        self.poll_morgues();
         self.poll_rc(now);
         // a menu that needs the connection is drawn from its session every frame, so keep the
         // chosen account's warm while one is up
         let screen = self.screen();
         self.draw(ui, &screen);
         self.draw_osk(ui.ctx());
-        if self.session.as_ref().is_some_and(|s| !s.closed) || self.retry_at.is_some() || !self.where_reads.is_empty() || self.doc_request.is_some() {
+        if self.session.as_ref().is_some_and(|s| !s.closed)
+            || self.retry_at.is_some()
+            || !self.where_reads.is_empty()
+            || self.doc_request.is_some()
+            || self.doc_device.is_some()
+            || self.morgues.as_ref().is_some_and(|b| b.busy())
+        {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
         self.out.take()
@@ -1424,6 +1446,10 @@ impl FrontEnd {
                 let from = self.doc.as_ref().map(|d| d.3.clone());
                 match from {
                     Some(View::Doc) => self.show_app(),
+                    Some(View::Morgues) if self.morgues.is_some() => {
+                        self.set_view(View::Morgues);
+                        self.want = self.marks.get(&View::Morgues).cloned();
+                    }
                     _ => self.show_home(),
                 }
             }
@@ -1433,6 +1459,10 @@ impl FrontEnd {
             View::Versions => {
                 let a = self.versions_of.take();
                 self.show_accounts(a.map(|a| format!("versions:{}/{}", a.server_id, a.username)));
+            }
+            View::Morgues => {
+                let a = self.morgues.take().map(|b| b.account);
+                self.show_accounts(a.map(|a| format!("morgues:{}/{}", a.server_id, a.username)));
             }
             View::Rc => self.leave_rc(),
             View::Exit => {
@@ -1672,6 +1702,8 @@ impl FrontEnd {
     pub(crate) fn show_doc(&mut self, title: &str, lede: Option<String>, body: DocBody, from: View) {
         self.doc = Some((title.to_string(), lede, body, from));
         self.doc_links.clear();
+        self.doc_request = None;
+        self.doc_device = None;
         self.set_view(View::Doc);
         self.want = Some(BACK.into());
         self.doc_scroll = Some(0.0);
@@ -1692,6 +1724,66 @@ impl FrontEnd {
         self.versions_of = Some(a.clone());
         self.ensure_session(&server, Some(&a.username));
         self.set_view(View::Versions);
+    }
+
+    /// An account's Morgues: every game it has finished, newest first or the best first, read
+    /// again each time it is opened from the accounts (a game ended since is in it).
+    pub(crate) fn show_morgues(&mut self, a: Account) {
+        let Some(server) = servers::find_server(&a.server_id) else { return self.show_accounts(None) };
+        let same = self.morgues.as_ref().is_some_and(|b| servers::same_account(Some(&b.account), Some(&a)) && self.view == View::Morgues);
+        if !same {
+            self.morgues = Some(crate::morgues::MorgueBook::open(a, server, &self.wake));
+            self.marks.remove(&View::Morgues);
+        }
+        self.set_view(View::Morgues);
+    }
+
+    /// One game of the Morgues on show, read whole: from the book where it has it (this device's),
+    /// else from its server.
+    fn read_morgue(&mut self, stamp: &str) {
+        let Some(book) = &self.morgues else { return };
+        let Some(game) = book.game(stamp).cloned() else { return };
+        let year = crate::morgues::this_year();
+        let lede = game
+            .summary
+            .as_ref()
+            .filter(|m| m.score.is_some())
+            .map(|m| crate::morgues::morgue_here(Some(m), stamp, year))
+            .unwrap_or_else(|| format!("{} · {}", book.account.username, crate::morgues::morgue_date(stamp, year)));
+        let (url, href) = (book.url_of(&game), book.href_of(&game));
+        self.show_doc("Morgue file", Some(lede), DocBody::Fetched, View::Morgues);
+        self.doc_text = None;
+        if let Some(href) = href {
+            self.doc_links = vec![("Open in a new window".into(), href)];
+        }
+        match (game.text, url) {
+            (Some(text), _) => self.doc_text = Some(Ok(text)),
+            (None, Some(u)) => {
+                let wake = self.wake.clone();
+                self.doc_request = Some(http::get(&u, move || wake()));
+            }
+            (None, None) => self.doc_text = Some(Err("not a URL this app reads".into())),
+        }
+    }
+
+    /// Read a document from this device: `read` hands its reply on once it has the text.
+    fn read_device_doc(&mut self, read: impl FnOnce(Box<dyn FnOnce(Option<String>) + Send>)) {
+        let slot: Arc<Mutex<Option<Option<String>>>> = Arc::new(Mutex::new(None));
+        let put = slot.clone();
+        let wake = self.wake.clone();
+        read(Box::new(move |text| {
+            if let Ok(mut s) = put.lock() {
+                *s = Some(text);
+            }
+            wake();
+        }));
+        self.doc_device = Some(slot);
+    }
+
+    fn poll_morgues(&mut self) {
+        if let Some(b) = &mut self.morgues {
+            b.poll(&self.wake);
+        }
     }
 
     pub(crate) fn show_rc(&mut self, a: Account, game_id: Option<String>) {
@@ -1797,6 +1889,21 @@ impl FrontEnd {
             }
             Act::Rc(a, g) => self.show_rc(a, g),
             Act::Versions(a) => self.show_versions(a),
+            Act::Morgues(a) => self.show_morgues(a),
+            Act::MorgueSort => {
+                if let Some(b) = &mut self.morgues {
+                    b.sort = match b.sort {
+                        crate::morgues::MorgueSort::Date => crate::morgues::MorgueSort::Score,
+                        crate::morgues::MorgueSort::Score => crate::morgues::MorgueSort::Date,
+                    };
+                }
+            }
+            Act::ReadMorgue(stamp) => self.read_morgue(&stamp),
+            Act::ExitDeviceDump(dump) => {
+                self.show_doc("Morgue file", Some("Kept on this device.".into()), DocBody::Fetched, View::Home);
+                self.doc_text = None;
+                self.read_device_doc(|reply| isorun_client::engine::read_dump(&dump, reply));
+            }
             Act::LoginAs(a) => {
                 servers::set_chosen_account(Some(&a));
                 self.login_name = a.username.clone();
@@ -2056,6 +2163,11 @@ impl FrontEnd {
                 self.doc_request = None;
                 self.doc_text = Some(body.map(|b| String::from_utf8_lossy(&b).into_owned()));
             }
+        }
+        let came = self.doc_device.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut s| s.take()));
+        if let Some(text) = came {
+            self.doc_device = None;
+            self.doc_text = Some(text.ok_or_else(|| "it is not on this device".to_string()));
         }
     }
 

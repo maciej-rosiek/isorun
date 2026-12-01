@@ -185,6 +185,9 @@ struct Game {
     process: Box<dyn Process>,
     /// The key its save's words are kept under (`saves.ts`).
     save_dir: String,
+    /// The morgue crawl wrote as the game ended (end.cc `send_dump_info`): its path less `.txt`, as
+    /// a server's `dump` is its URL less `.txt`; read back with [`read_dump`].
+    dump: Option<String>,
     /// Crawl's output after its last newline: a line still coming, as bytes (see [`Output`]).
     partial: Vec<u8>,
     queueing: bool,
@@ -364,6 +367,7 @@ impl OfflineServer {
                 self.game = Some(Game {
                     process,
                     save_dir,
+                    dump: None,
                     partial: Vec::new(),
                     queueing: false,
                     pending: Vec::new(),
@@ -506,6 +510,14 @@ impl OfflineServer {
                     ));
                 }
                 "milestone" => host::note_save(&g.save_dir, &m),
+                // the morgue's name, in crawl's morgue directory under the save directory (initfile.cc
+                // `reset_paths`); the character dump a save or a `#` writes is no game's end
+                "dump" => {
+                    let filename = m.get("filename").and_then(Value::as_str).filter(|f| !f.is_empty() && !f.contains(['/', '\\']));
+                    if let (Some("morgue"), Some(f)) = (m.get("type").and_then(Value::as_str), filename) {
+                        g.dump = Some(format!("{}/morgue/{f}", g.save_dir));
+                    }
+                }
                 // a stop's save is done: the web's engine is terminated with its game saved
                 "checkpoint" => {
                     if g.stopping.is_some_and(|(_, how)| how == Hangup::Checkpoint) {
@@ -559,6 +571,9 @@ impl OfflineServer {
         let mut ended = json!({ "msg": "game_ended", "reason": kind });
         if let Some(m) = message {
             ended["message"] = m.into();
+        }
+        if let Some(d) = g.dump.take() {
+            ended["dump"] = d.into();
         }
         self.emit(json!({ "msg": "go_lobby" }));
         self.emit(ended);
@@ -705,6 +720,26 @@ impl Transport for Missing {
 }
 
 type SaveReply = Box<dyn FnOnce(Option<String>) + Send>;
+type MorguesReply = Box<dyn FnOnce(Vec<DeviceMorgue>) + Send>;
+
+/// A morgue a game on this device left, read whole.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct DeviceMorgue {
+    /// `morgue-Kai-20261025-153000.txt`
+    pub file: String,
+    pub text: String,
+}
+
+/// Every morgue an offline profile's games left on this device, in every slot it has played in:
+/// crawl writes one as a game ends (end.cc) into the `morgue/` folder under its save folder.
+pub fn morgues(profile: &str, reply: impl FnOnce(Vec<DeviceMorgue>) + Send + 'static) {
+    host::morgues(profile, Box::new(reply));
+}
+
+/// The morgue an offline game's end named (`game_ended` `dump`), read from this device.
+pub fn read_dump(dump: &str, reply: impl FnOnce(Option<String>) + Send + 'static) {
+    host::read_dump(dump, Box::new(reply));
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 use native as host;

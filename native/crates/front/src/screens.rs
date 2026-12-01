@@ -30,6 +30,7 @@ impl FrontEnd {
                 .below(Below::Controls),
             View::Accounts => self.accounts_screen(),
             View::Versions => self.versions_screen(),
+            View::Morgues => self.morgues_screen(),
             View::Offline => self.offline_screen(),
             View::Rc => self.rc_screen(),
             View::Servers => self.servers_screen(),
@@ -281,7 +282,10 @@ impl FrontEnd {
     fn exit_screen(&self, exit: &isorun_webtiles::GameExit, why: Option<String>, words: String) -> Screen {
         let reason = exit.reason.clone().unwrap_or_default();
         let mut rows = vec![Row::new("exit:close", "Close", "<", "Back to the front.", Act::ExitClose)];
-        if let (Some(dump), Some(s)) = (&exit.dump, &self.session) {
+        let offline = self.session.as_ref().is_some_and(|s| s.server.offline);
+        if let (Some(dump), true) = (&exit.dump, offline) {
+            rows.push(Row::new("exit:dump", "Morgue file", "?", "Read the morgue file here.", Act::ExitDeviceDump(dump.clone())));
+        } else if let (Some(dump), Some(s)) = (&exit.dump, &self.session) {
             let text = match reason.as_str() {
                 "saved" => "Character dump",
                 "crash" => "Crash log",
@@ -560,6 +564,16 @@ impl FrontEnd {
                 r.main = true;
             }
             let id = format!("{}/{}", a.server_id, a.username);
+            r.also.push(Beside {
+                id: format!("morgues:{id}"),
+                label: "(morgues)".into(),
+                title: if server.offline {
+                    format!("Every game {} has finished on this device, and how it ended: the high scores too.", a.username)
+                } else {
+                    format!("Every game {} has finished on {}, and how it ended: the high scores too.", a.username, server.name)
+                },
+                act: Act::Morgues(a.clone()),
+            });
             if server.offline {
                 r.also.push(Beside {
                     id: format!("rc:{id}"),
@@ -641,6 +655,50 @@ impl FrontEnd {
         add.main = accounts.is_empty();
         rows.push(add);
         list(Cls::List, "Accounts", Some("The accounts on this device."), rows)
+    }
+
+    /// An account's Morgues: every game it has finished, one row each with the lobby's columns
+    /// (score, character, XL and the place it ended), newest first or the best first. A row opens
+    /// its morgue.
+    fn morgues_screen(&mut self) -> Screen {
+        use crate::morgues::{morgue_date, morgue_here, morgue_line, morgue_stamp, this_year, BookState, MorgueSort};
+        let Some(book) = &self.morgues else { return list(Cls::List, "Morgues", None, vec![Row::back("Back to the accounts.")]) };
+        let year = this_year();
+        let (a, server) = (&book.account, &book.server);
+        let mut rows = vec![Row::back("Back to the accounts.")];
+        if !book.games.is_empty() {
+            let (label, hint) = match book.sort {
+                MorgueSort::Date => ("Newest first", "The newest games first. Choose for the best scores first: the high scores."),
+                MorgueSort::Score => ("Best first", "The best scores first: the high scores. Choose for the newest first."),
+            };
+            rows.push(Row::new("morgues:sort", label, "=", hint, Act::MorgueSort));
+        }
+        for (i, g) in book.sorted().into_iter().enumerate() {
+            let stamp = morgue_stamp(&g.file).unwrap_or_else(|| g.file.clone());
+            let m = g.summary.as_ref();
+            let mut r = Row::new(format!("morgue:{stamp}"), morgue_line(m, &stamp, year), "?", morgue_here(m, &stamp, year), Act::ReadMorgue(stamp.clone()));
+            let end = m.filter(|m| m.score.is_some()).map(|m| m.end.clone()).unwrap_or_default();
+            r.sub = Some([end, morgue_date(&stamp, year)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "));
+            r.gap = i == 0;
+            rows.push(r);
+        }
+        let place = if server.offline { "this device".to_string() } else { server.name.clone() };
+        let title = format!("Morgues · {}", if server.offline { a.username.clone() } else { server.name.clone() });
+        let lede = match book.state {
+            BookState::Listing => format!("Looking for {}'s morgues on {place}…", a.username),
+            BookState::Reading => format!("Reading {}'s games on {place}…", a.username),
+            BookState::Ready if book.more > 0 => format!("{}'s {} newest games on {place}; {} older are not listed.", a.username, book.games.len(), book.more),
+            BookState::Ready => format!("Every game {} has finished on {place}.", a.username),
+            BookState::Empty if server.offline => format!("{} has not finished a game on this device yet.", a.username),
+            BookState::Empty => format!("{} has no morgues for {} yet.", server.name, a.username),
+            BookState::Unlisted => format!("{} does not list {}'s morgues where Isorun can read them.", server.name, a.username),
+            BookState::Failed => format!("Could not read the morgues from {place}."),
+        };
+        let mut s = list(Cls::List, &title, Some(&lede), rows);
+        if !server.offline && book.state == BookState::Unlisted {
+            s.links = vec![("Open the server's page".into(), server.http.clone())];
+        }
+        s
     }
 
     /// Everything an account's server offers, one row per release, the modes beside it.

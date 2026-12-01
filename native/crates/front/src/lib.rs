@@ -8,6 +8,7 @@ pub mod front;
 pub mod layout;
 pub mod lights_panel;
 pub mod markdown;
+pub mod morgues;
 pub mod news;
 mod osk;
 pub mod overlay;

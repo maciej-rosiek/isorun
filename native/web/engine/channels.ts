@@ -98,7 +98,12 @@ export function profileSaveDir(slotDir: string, profile: string): string {
  * The saved characters in one save directory's database: the `.cs` files
  * under `saves/`, by their full path. Null when the database cannot be read.
  */
-export function saveFiles(idb: IDBFactory, name: string): Promise<string[] | null> {
+export async function saveFiles(idb: IDBFactory, name: string): Promise<string[] | null> {
+  return (await fileKeys(idb, name))?.filter((k) => /\/saves\/[^/]+\.cs$/.test(k)) ?? null
+}
+
+/** Every file and directory in one save directory's database, by its full path. Null when the database cannot be read. */
+export function fileKeys(idb: IDBFactory, name: string): Promise<string[] | null> {
   return new Promise((resolve) => {
     const req = idb.open(name)
     req.onerror = () => resolve(null)
@@ -111,7 +116,7 @@ export function saveFiles(idb: IDBFactory, name: string): Promise<string[] | nul
       const keys = db.transaction('FILE_DATA').objectStore('FILE_DATA').getAllKeys()
       keys.onsuccess = () => {
         db.close()
-        resolve(keys.result.filter((k): k is string => typeof k === 'string' && /\/saves\/[^/]+\.cs$/.test(k)))
+        resolve(keys.result.filter((k): k is string => typeof k === 'string'))
       }
       keys.onerror = () => {
         db.close()
@@ -119,6 +124,16 @@ export function saveFiles(idb: IDBFactory, name: string): Promise<string[] | nul
       }
     }
   })
+}
+
+/** Whether a save database (profileSaveDir) is `profile`'s, in whichever slot. */
+export function profileOwns(profile: string): (name: string) => boolean {
+  const p = profile.toLowerCase()
+  return (name) => {
+    if (!name.startsWith('/crawl-')) return false
+    const at = name.indexOf('~')
+    return p === DEFAULT_PROFILE.toLowerCase() ? at < 0 : at >= 0 && name.slice(at + 1) === p
+  }
 }
 
 /** The channels a device plays offline: the newest release, and the development. */
