@@ -9,7 +9,7 @@ use crate::renderer::{DrawItem, PageRef};
 use crate::uniforms::DrawUniform;
 use crate::TileSource;
 use glam::{Mat4, Vec3};
-use isorun_scene::{cell_key, BillboardKind, CellKey, DoorState, Feature, Scene, SceneCell, TileId, UpDown, Visibility, DIR8_DX, DIR8_DY};
+use isorun_scene::{cell_key, BillboardKind, CellKey, CellKind, DoorState, Feature, Scene, SceneCell, TileId, UpDown, Visibility, DIR8_DX, DIR8_DY};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -207,8 +207,22 @@ impl TileFeatures {
         let north = scene.cell(x, y - 1);
         let south = scene.cell(x, y + 1);
         let walled = |c: Option<&SceneCell>| c.is_some_and(|c| c.occluder) as i32;
-        let across = walled(west) + walled(east);
-        let along = walled(north) + walled(south);
+        let mut across = walled(west) + walled(east);
+        let mut along = walled(north) + walled(south);
+        if across == 0 && along == 0 {
+            // the middle leaf of a gate: read on past the open doors beside it, the other leaves, to the walls that end the opening
+            let open_door = |c: Option<&SceneCell>| c.is_some_and(|c| matches!(c.feature, Some(Feature::Door { .. })) && !c.occluder && c.kind != CellKind::Unknown);
+            let end = |dx: i32, dy: i32| {
+                let (mut cx, mut cy) = (x + dx, y + dy);
+                while open_door(scene.cell(cx, cy)) {
+                    cx += dx;
+                    cy += dy;
+                }
+                walled(scene.cell(cx, cy))
+            };
+            across = end(-1, 0) + end(1, 0);
+            along = end(0, -1) + end(0, 1);
+        }
         let runs_east_west = across > along || (across == along && across > 0);
         let neighbours = if runs_east_west { [west, east] } else { [north, south] };
         let stone = neighbours.iter().find_map(|n| n.and_then(|n| n.wall_tile)).or(scene.level.ceiling_tile).unwrap_or(cell.floor_tile);
