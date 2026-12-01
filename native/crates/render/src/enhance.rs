@@ -280,6 +280,81 @@ fn trim_outline(px: &mut [u8], w: usize, h: usize) {
     }
 }
 
+/// A box blur that holds the edge values beyond the edges (box_blur wraps, for tiling ground).
+fn clamped_blur(values: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
+    let size = (radius * 2 + 1) as f32;
+    let at = |v: isize, n: usize| v.clamp(0, n as isize - 1) as usize;
+    let r = radius as isize;
+    let mut across = vec![0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            across[y * w + x] = (-r..=r).map(|k| values[y * w + at(x as isize + k, w)]).sum::<f32>() / size;
+        }
+    }
+    let mut out = vec![0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            out[y * w + x] = (-r..=r).map(|k| across[at(y as isize + k, h) * w + x]).sum::<f32>() / size;
+        }
+    }
+    out
+}
+
+/// A sprite's silhouette with the art's stair steps rounded off: its coverage blurred over half a
+/// source pixel and cut at half, so the edge follows the shape and not the pixel grid. The texels
+/// it gains take the colour of their opaque neighbours, the inside keeps its pixels.
+fn round_silhouette(px: &mut [u8], w: usize, h: usize, scale: u32) {
+    let radius = (scale / 2) as usize;
+    if radius == 0 {
+        return;
+    }
+    let coverage: Vec<f32> = (0..w * h).map(|i| if px[i * 4 + 3] >= 128 { 1.0 } else { 0.0 }).collect();
+    let smooth = clamped_blur(&clamped_blur(&coverage, w, h, radius), w, h, radius);
+    let mut pending = Vec::new();
+    for i in 0..w * h {
+        let (inside, was) = (smooth[i] >= 0.5, coverage[i] > 0.0);
+        if inside && !was {
+            pending.push(i);
+        } else if !inside && was {
+            px[i * 4 + 3] = 0;
+        }
+    }
+    for _ in 0..=radius * 2 {
+        let mut filled = Vec::new();
+        let mut left = Vec::new();
+        for &i in &pending {
+            let (x, y) = ((i % w) as isize, (i / w) as isize);
+            let (mut sum, mut n) = ([0u32; 3], 0u32);
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                    continue;
+                }
+                let j = (ny as usize * w + nx as usize) * 4;
+                if px[j + 3] >= 128 {
+                    for (c, s) in sum.iter_mut().enumerate() {
+                        *s += px[j + c] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                filled.push((i, sum.map(|s| (s / n) as u8)));
+            } else {
+                left.push(i);
+            }
+        }
+        for (i, c) in filled {
+            px[i * 4..i * 4 + 3].copy_from_slice(&c);
+            px[i * 4 + 3] = 255;
+        }
+        if left.is_empty() {
+            break;
+        }
+        pending = left;
+    }
+}
+
 /// Kuwahara filter on the opaque texels, with summed-area tables.
 fn kuwahara(px: &mut [u8], w: usize, h: usize, radius: usize) {
     let stride = w + 1;
@@ -536,6 +611,7 @@ pub fn enhance_tile(job: &TileJob) -> EnhancedTile {
     let (w, h) = ((job.w * scale) as usize, (job.h * scale) as usize);
     if sprite {
         trim_outline(&mut colour, w, h);
+        round_silhouette(&mut colour, w, h, scale);
     }
     if job.paint.lift != 1.0 {
         lift(&mut colour, job.paint.lift);

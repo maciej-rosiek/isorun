@@ -4,6 +4,7 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- The default look keeps the tiles' own pixels (Upscale: pixel) with shallower shading depth, and the edges of monsters and items follow their shape instead of stepping along the pixel grid.
 - Changing how the tiles are painted (the Look settings) no longer garbles the characters and items in view until a reload.
 - A new look: the windows, the dock, the menus and character creation are pixel art in a darker key, iron frames over brick with skull nameplates, stone buttons, bone key caps, brass for what is selected and oxblood for the one thing to do now; the text is in a pixel font, and Settings › Interface › Pixel font makes it blockier still.
 - The level-up banner, the classic HUD, the Find screen, the inspect card, the touch bar, the tap menu and the on-screen keyboard take the new look too: iron frames, stone buttons and pixel coins in place of glows and gradients.
