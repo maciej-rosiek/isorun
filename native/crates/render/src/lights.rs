@@ -266,7 +266,7 @@ pub fn diorama() -> IsoLights {
         paint: PaintSettings { radius: 0.0, levels: 0.0, lift: 1.4, upscale: Upscale::Pixel },
         walls: Walls { bevel: 0.0, moss: 0.25, moss_colour: 0x707070 },
         ao: Ao { enabled: true, intensity: 1.0, radius: 0.85 },
-        outline: Outline { enabled: false, thickness: 1.0, strength: 0.6, colour: 0x2a1e16 },
+        outline: Outline { enabled: true, thickness: 0.8, strength: 0.8, colour: 0x2a1e16 },
         painted: Painted { enabled: false, radius: 0.5 },
         pixelate: Pixelate { enabled: false, size: 2.5 },
         bloom: Bloom { enabled: false, strength: 0.5, radius: 0.4, threshold: 0.6 },
@@ -294,6 +294,8 @@ pub fn diorama() -> IsoLights {
 
 fn variation(change: impl FnOnce(&mut IsoLights)) -> IsoLights {
     let mut l = diorama();
+    // the diorama's outline is its own: a look draws one only when it says so
+    l.outline.enabled = false;
     change(&mut l);
     l
 }

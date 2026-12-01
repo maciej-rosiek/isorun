@@ -195,6 +195,13 @@ fn surface_of(in: VertexOut, normal: vec3<f32>, diffuse: vec3<f32>) -> Surface {
     return s;
 }
 
+// How far inside a sprite's silhouette a point is: half on the edge (the normal map's alpha, which
+// enhance_tile fills with the blurred coverage), read smoothly however the colour is sampled, so
+// the edge stays smooth and not the art's pixel grid.
+fn sprite_edge(uv: vec2<f32>) -> f32 {
+    return textureSample(normal_map, data_sampler, uv).a;
+}
+
 fn outputs(colour: vec3<f32>, alpha: f32, in: VertexOut, face: f32, light: vec3<f32>) -> FragmentOut {
     var out: FragmentOut;
     out.colour = vec4<f32>(colour, alpha);
@@ -280,7 +287,7 @@ fn ground(in: VertexOut, front: bool, least_alpha: f32, terrain: bool) -> Fragme
 fn fs_sprite(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     let face = select(-1.0, 1.0, front);
     let colour = textureSample(colour_map, page_sampler, in.uv);
-    if (colour.a < 0.5) {
+    if (sprite_edge(in.uv) < 0.5) {
         discard;
     }
     let surface = textureSample(surface_map, data_sampler, in.uv);
@@ -295,7 +302,7 @@ fn fs_sprite(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     s.rim = 1.0;
     s.all_round = 1.0;
     let light = emission(colour.rgb, surface, in.uv, 0.0) * shade;
-    return outputs(lit_surface(MODEL_CLAY, s, light), colour.a, in, face, light);
+    return outputs(lit_surface(MODEL_CLAY, s, light), 1.0, in, face, light);
 }
 
 const OUTLINE_REACH: f32 = 1.5;
@@ -362,7 +369,7 @@ fn fs_actor(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     let pulse = sin(time() * 3.0 + phase) * 0.5 + 0.5;
     let grain = interleaved_gradient_noise(in.clip.xy);
     let shown = opacity * mix(1.0, SEE_THROUGH, surface.a) * mix(1.0, SUMMONED_SHOWN + pulse * (1.0 - SUMMONED_SHOWN), aura.z);
-    if (colour.a < 0.5 || !(grain < shown)) {
+    if (sprite_edge(in.uv) < 0.5 || !(grain < shown)) {
         discard;
     }
     let texel = in.uv * PAGE_SOURCE_TEXELS;

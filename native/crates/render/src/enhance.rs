@@ -1,7 +1,7 @@
 //! Tiles upscaled with generated normal maps and surface data (the port of `enhance.ts`): each
 //! tile is grown four times (Scale2x twice by default), painted, and given a height (a dome for
 //! sprites, the brightness against its part's mean for floors and walls), a normal map with the
-//! height in blue, and a surface map (red gloss, green glow, blue sparkle, alpha see-through).
+//! height in blue (and a sprite's edge field in alpha, `round_silhouette`), and a surface map (red gloss, green glow, blue sparkle, alpha see-through).
 
 use crate::labels::{label_of, tile_hash, Joints, TileLabel, UNLABELLED};
 use crate::lights::{PaintSettings, Upscale};
@@ -304,12 +304,12 @@ fn clamped_blur(values: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
 
 /// A sprite's silhouette with the art's stair steps rounded off: its coverage blurred over half a
 /// source pixel and cut at half, so the edge follows the shape and not the pixel grid. The texels
-/// it gains take the colour of their opaque neighbours, the inside keeps its pixels.
-fn round_silhouette(px: &mut [u8], w: usize, h: usize, scale: u32) {
-    let radius = (scale / 2) as usize;
-    if radius == 0 {
-        return;
-    }
+/// it gains take the colour of their opaque neighbours, the inside keeps its pixels. Returns the
+/// blurred coverage, the sprite's edge field: half on the silhouette, read smoothly by the shaders
+/// so the edge stays smooth however near; the transparent texels it reaches into take their
+/// neighbours' colour too (with no alpha), for the colour sampled there.
+fn round_silhouette(px: &mut [u8], w: usize, h: usize, scale: u32) -> Vec<f32> {
+    let radius = (scale / 2).max(1) as usize;
     let coverage: Vec<f32> = (0..w * h).map(|i| if px[i * 4 + 3] >= 128 { 1.0 } else { 0.0 }).collect();
     let smooth = clamped_blur(&clamped_blur(&coverage, w, h, radius), w, h, radius);
     let mut pending = Vec::new();
@@ -352,6 +352,49 @@ fn round_silhouette(px: &mut [u8], w: usize, h: usize, scale: u32) {
         }
         if left.is_empty() {
             break;
+        }
+        pending = left;
+    }
+    colour_the_rim(px, w, h, &smooth);
+    smooth
+}
+
+/// The transparent texels the edge field reaches into take the mean colour of their coloured
+/// neighbours, growing out from the silhouette, and keep no alpha.
+fn colour_the_rim(px: &mut [u8], w: usize, h: usize, edge: &[f32]) {
+    let mut coloured: Vec<bool> = (0..w * h).map(|i| px[i * 4 + 3] >= 128).collect();
+    let mut pending: Vec<usize> = (0..w * h).filter(|&i| !coloured[i] && edge[i] > 0.0).collect();
+    while !pending.is_empty() {
+        let mut filled = Vec::new();
+        let mut left = Vec::new();
+        for &i in &pending {
+            let (x, y) = ((i % w) as isize, (i / w) as isize);
+            let (mut sum, mut n) = ([0u32; 3], 0u32);
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                    continue;
+                }
+                let j = ny as usize * w + nx as usize;
+                if coloured[j] {
+                    for (c, s) in sum.iter_mut().enumerate() {
+                        *s += px[j * 4 + c] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                filled.push((i, sum.map(|s| (s / n) as u8)));
+            } else {
+                left.push(i);
+            }
+        }
+        if filled.is_empty() {
+            break;
+        }
+        for (i, c) in filled {
+            px[i * 4..i * 4 + 3].copy_from_slice(&c);
+            coloured[i] = true;
         }
         pending = left;
     }
@@ -611,9 +654,10 @@ pub fn enhance_tile(job: &TileJob) -> EnhancedTile {
     }
     let mut colour = upscale_by(&source, source_w, source_h, job.paint.upscale, scale / detail);
     let (w, h) = ((job.w * scale) as usize, (job.h * scale) as usize);
+    let mut edge = None;
     if sprite {
         trim_outline(&mut colour, w, h, detail);
-        round_silhouette(&mut colour, w, h, scale);
+        edge = Some(round_silhouette(&mut colour, w, h, scale));
     }
     if job.paint.lift != 1.0 {
         lift(&mut colour, job.paint.lift);
@@ -628,7 +672,13 @@ pub fn enhance_tile(job: &TileJob) -> EnhancedTile {
     let surface = surface_map(&colour, w, h, &label);
     let normal = if sprite {
         let height = sprite_height(&colour, w, h);
-        normal_map(&height, &tile_depth(&colour, &height), w, h, RELIEF)
+        let mut normal = normal_map(&height, &tile_depth(&colour, &height), w, h, RELIEF);
+        if let Some(edge) = &edge {
+            for (i, e) in edge.iter().enumerate() {
+                normal[i * 4 + 3] = clamp8(e * 255.0);
+            }
+        }
+        normal
     } else {
         let height = terrain_height(&colour, w, h, scale, &label);
         normal_map(&height, &height, w, h, TERRAIN_RELIEF)
