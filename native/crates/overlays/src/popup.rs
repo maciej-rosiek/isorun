@@ -301,6 +301,27 @@ impl Builder {
     }
 }
 
+/// The pane names behind the key that cycles them, in cyan, as the official templates print them; the current one white.
+fn pane_footer(names: &[&str], cur: usize, extra: &str) -> String {
+    let names_text =
+        names.iter().enumerate().map(|(i, n)| if i == cur { format!("<white>{n}</white>") } else { n.to_string() }).collect::<Vec<_>>().join(" | ");
+    format!("[<cyan>!</cyan>]:\u{a0}{names_text}{extra}")
+}
+
+/// Which pane a description that `!` turns to its spell failure rates is on (0 the description, 1 the
+/// rates), or None for a description with no such pane.
+fn spell_failure_pane(body: &str) -> Option<usize> {
+    static ON_RATES: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*If you [^,\n]+ this (item|skill), your spell failure would").unwrap());
+    let text = formatted_string_to_text(body);
+    if ON_RATES.is_match(&text) {
+        Some(1)
+    } else if text.contains("press '!' for details") {
+        Some(0)
+    } else {
+        None
+    }
+}
+
 /// What a popup shows and offers.
 pub fn model(p: &Popup, icons: &TileIcons) -> PopupModel {
     let d = &p.data;
@@ -338,6 +359,16 @@ pub fn model(p: &Popup, icons: &TileIcons) -> PopupModel {
             b.header(&s(d, "title"), tiles, None);
             let body = s(d, "body") + if p.kind == "describe-generic" { s(d, "footer") } else { String::new() }.as_str();
             b.describe_body(&body, spellbooks(d.get("spellset")), true);
+            // crawl's "(press '!' for details)" on gear that changes spell failure (and, on trunk, on a skill's
+            // description) turns the body to the spells' rates and back (describe.cc describe_item_popup and
+            // show_description, the body arriving as describe-spell-success); the official client leaves it to the
+            // keyboard, so here it is a pane switch like a monster's, for the pad and touch too
+            if p.kind != "describe-cards" {
+                if let Some(cur) = spell_failure_pane(&s(d, "body")) {
+                    let names = ["Description", "Spell failure"];
+                    b.pane_action(&names, pane_footer(&names, cur, ""));
+                }
+            }
             b.actions(&s(d, "actions"), true);
         }
         "describe-feature-wide" => {
@@ -440,10 +471,7 @@ pub fn model(p: &Popup, icons: &TileIcons) -> PopupModel {
                 b.actions(&s(d, "actions"), true);
             } else {
                 b.describe_body(&panes[cur], if cur == 0 { spellbooks(d.get("spellset")) } else { Vec::new() }, false);
-                // the pane names sit behind the key that cycles them, in cyan
-                let names_text =
-                    names.iter().enumerate().map(|(i, n)| if i == cur { format!("<white>{n}</white>") } else { n.to_string() }).collect::<Vec<_>>().join(" | ");
-                b.pane_action(&names, format!("[<cyan>!</cyan>]:\u{a0}{names_text}{prompt}"));
+                b.pane_action(&names, pane_footer(&names, cur, &prompt));
                 b.actions(&s(d, "actions"), true);
             }
         }
@@ -1250,5 +1278,22 @@ mod tests {
         let m = model(&mon, &TileIcons::default());
         assert_eq!(m.focusables[0].label, "Description | Quote");
         assert_eq!(m.initial, -1);
+    }
+
+    #[test]
+    fn gear_that_changes_spell_failure_switches_to_the_rates_on_its_pane_stop() {
+        let mut p = Popup { kind: "describe-item".into(), ..Default::default() };
+        p.data.insert("title".into(), "a plate armour".into());
+        p.data.insert("body".into(), "A full suit.\n\nIt would make your spells harder to cast (press '!' for details).".into());
+        p.data.insert("actions".into(), "(w)ear, or (d)rop.".into());
+        let m = model(&p, &TileIcons::default());
+        assert_eq!(m.focusables.iter().map(|f| f.key().to_string()).collect::<Vec<_>>(), ["pane", "act:w", "act:d"]);
+        assert_eq!(m.focusables[0].label, "Description | Spell failure");
+        assert_eq!(m.initial, 1);
+        p.data.insert("body".into(), "<lightgrey>If you equipped this item, your spell failure would worsen:\n<magenta>Magic Dart   10%-> 100%".into());
+        let m = model(&p, &TileIcons::default());
+        assert!(m.sections.iter().any(|s| matches!(s, Section::Footer { text, .. } if text.contains("<white>Spell failure</white>"))));
+        p.data.insert("body".into(), "A dagger.".into());
+        assert_eq!(model(&p, &TileIcons::default()).focusables[0].key(), "act:w");
     }
 }

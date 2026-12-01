@@ -477,6 +477,21 @@ fn counts_each_scroll_arrival_so_the_client_can_apply_a_repeat() {
 }
 
 #[test]
+fn an_items_description_turns_its_body_to_the_spells_it_would_change_on_bang_and_back() {
+    let mut st = GameState::default();
+    r(
+        &mut st,
+        json!({ "msg": "ui-push", "type": "describe-item", "title": "a plate armour", "body": "A full suit of solid metal plate.", "actions": "(w)ear" }),
+    );
+    let table = "<lightgrey>If you equipped this item, your spell failure would worsen:\n<magenta>Magic Dart                       10%-> 100%<lightgrey>\n";
+    r(&mut st, json!({ "msg": "ui-state", "type": "describe-spell-success", "body": table }));
+    assert_eq!(st.ui[0].data.get("body"), Some(&json!(table)));
+    assert_eq!(st.ui[0].data.get("actions"), Some(&json!("(w)ear")));
+    r(&mut st, json!({ "msg": "ui-state", "type": "describe-spell-success", "body": "A full suit of solid metal plate." }));
+    assert_eq!(st.ui[0].data.get("body"), Some(&json!("A full suit of solid metal plate.")));
+}
+
+#[test]
 fn follows_ui_state_sync_for_the_popup_it_is_about() {
     let mut st = initial_state();
     r(&mut st, json!({ "msg": "ui-push", "type": "describe-item", "generation_id": 4 }));

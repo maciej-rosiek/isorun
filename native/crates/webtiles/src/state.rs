@@ -1944,6 +1944,12 @@ fn reduce_message(state: &mut GameState, m: &Obj) {
                 if echo {
                     return;
                 }
+                // describe_item_spell_success: `!` on an item's description turns its body to the spells it would change, and back
+                if m.get("type").and_then(Value::as_str) == Some("describe-spell-success") {
+                    if let Some(body) = m.get("body").filter(|v| v.is_string()) {
+                        top.data.insert("body".into(), body.clone());
+                    }
+                }
                 let formatted = m.get("type").and_then(Value::as_str) == Some("formatted-scroller");
                 if formatted {
                     if let Some(text) = m.get("text").filter(|v| v.is_string()) {
