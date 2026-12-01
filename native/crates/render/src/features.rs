@@ -211,7 +211,8 @@ impl TileFeatures {
         let mut along = walled(north) + walled(south);
         if across == 0 && along == 0 {
             // the middle leaf of a gate: read on past the open doors beside it, the other leaves, to the walls that end the opening
-            let open_door = |c: Option<&SceneCell>| c.is_some_and(|c| matches!(c.feature, Some(Feature::Door { .. })) && !c.occluder && c.kind != CellKind::Unknown);
+            let open_door =
+                |c: Option<&SceneCell>| c.is_some_and(|c| matches!(c.feature, Some(Feature::Door { .. })) && !c.occluder && c.kind != CellKind::Unknown);
             let end = |dx: i32, dy: i32| {
                 let (mut cx, mut cy) = (x + dx, y + dy);
                 while open_door(scene.cell(cx, cy)) {
