@@ -801,10 +801,7 @@ impl GameScreen {
                 }
                 match k {
                     // F9 swaps the redrawn sprites for crawl's own and back, to compare them
-                    KeyInput::Down { key, repeat: false } if key.key == "F9" && key.plain() => {
-                        let renderer = &mut self.parts.view.renderer;
-                        renderer.set_fine_sprites(!renderer.fine_sprites());
-                    }
+                    KeyInput::Down { key, repeat: false } if key.key == "F9" && key.plain() => self.switch_sprites(),
                     KeyInput::Down { key, repeat } => {
                         // Backspace in the palette's filter, which the router does not pass on
                         if key.key == "Backspace" {
@@ -1830,9 +1827,15 @@ impl GameScreen {
                 .on_hover_text("Swap the redrawn sprites for crawl's own (F9)")
         });
         if resp.inner.clicked() {
-            let renderer = &mut self.parts.view.renderer;
-            renderer.set_fine_sprites(!renderer.fine_sprites());
+            self.switch_sprites();
         }
+    }
+
+    /// Swap the redrawn sprites for crawl's own and back, in the dungeon and the icons alike.
+    fn switch_sprites(&mut self) {
+        let on = !self.parts.view.renderer.fine_sprites();
+        self.parts.view.renderer.set_fine_sprites(on);
+        self.parts.icons.set_fine(on);
     }
 
     fn draw_touch(&mut self, ui: &mut egui::Ui, now: f64) {

@@ -50,13 +50,29 @@ pub fn shared_atlas_count(ctx: &egui::Context) -> usize {
 
 /// The atlases of one gamedata as egui textures. Keep one per game screen; it takes an atlas
 /// the first time a tile of it is drawn, from the page's shared ones (`shared_atlas`).
-#[derive(Default)]
 pub struct TileIcons {
     gd: Option<Arc<LoadedGamedata>>,
-    textures: HashMap<String, SharedTexture>,
+    /// Each atlas's texture, and how many times finer than the atlas it is drawn (a redrawn one).
+    textures: HashMap<String, (SharedTexture, u32)>,
+    /// Whether the redrawn atlases are drawn where the gamedata has them.
+    fine: bool,
+}
+
+impl Default for TileIcons {
+    fn default() -> Self {
+        TileIcons { gd: None, textures: HashMap::new(), fine: true }
+    }
 }
 
 impl TileIcons {
+    /// Draw from the redrawn atlases where there are any, or from the server's own.
+    pub fn set_fine(&mut self, fine: bool) {
+        if self.fine != fine {
+            self.fine = fine;
+            self.textures.clear();
+        }
+    }
+
     /// Use this gamedata; a different one drops the textures of the last.
     pub fn set_gamedata(&mut self, gd: Option<Arc<LoadedGamedata>>) {
         let same = match (&self.gd, &gd) {
@@ -84,25 +100,33 @@ impl TileIcons {
         self.gd.as_ref()?.gd.tile_for_texture(r.t as TileId, r.tex as u32)
     }
 
-    fn texture(&mut self, ctx: &egui::Context, atlas: &str) -> Option<SharedTexture> {
+    fn texture(&mut self, ctx: &egui::Context, atlas: &str) -> Option<(SharedTexture, u32)> {
         if let Some(t) = self.textures.get(atlas) {
             return Some(t.clone());
         }
         let gd = self.gd.as_ref()?;
+        let fine = self.fine.then(|| gd.fine_atlas(atlas)).flatten();
+        let (name, detail) = match &fine {
+            Some(f) => (isorun_gamedata::fine_atlas_file(atlas), f.detail),
+            None => (atlas.to_string(), 1),
+        };
         // nearest: crawl's tiles are pixel art, drawn at whole multiples where they can be
-        let t = shared_atlas(ctx, source_key(gd), atlas, false, || {
-            let img = gd.atlas(atlas)?;
+        let t = shared_atlas(ctx, source_key(gd), &name, false, || {
+            let img = match &fine {
+                Some(f) => f.image.clone(),
+                None => gd.atlas(atlas)?,
+            };
             Some(egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba))
         })?;
-        self.textures.insert(atlas.to_string(), t.clone());
-        Some(t)
+        self.textures.insert(atlas.to_string(), (t.clone(), detail));
+        Some((t, detail))
     }
 
     /// Paint a tile into `cell`, a square that stands for crawl's 32x32 cell: the tile keeps its
     /// offset and size within it, so a small item sits where crawl puts it.
     pub fn paint(&mut self, painter: &egui::Painter, rect: &TileRect, cell: egui::Rect, tint: egui::Color32) {
-        let Some(tex) = self.texture(painter.ctx(), &rect.atlas) else { return };
-        let size = tex.size_vec2();
+        let Some((tex, detail)) = self.texture(painter.ctx(), &rect.atlas) else { return };
+        let size = tex.size_vec2() / detail as f32;
         let scale = cell.width() / rect.cell.max(1) as f32;
         let min = cell.min + egui::vec2(rect.ox as f32, rect.oy as f32) * scale;
         let dest = egui::Rect::from_min_size(min, egui::vec2(rect.w as f32, rect.h as f32) * scale);
