@@ -853,7 +853,9 @@ fn build_cell(mc: &MapCell, ctx: &Ctx) -> SceneCell {
         // feature range
         base.floor_tile = floor_under;
         let f = classify_feature_with(name, glyph, mc.mf, t_mf);
-        if glyph == Some("#") && !has_cloud && f.is_none() {
+        // a vault wall dressed in feature art (the Bailey keeps' `stone_smooth_wall_beogh`, wizlab_golubria's
+        // `dngn_dimension_edge`): the name alone says `other`, and the glyph says wall
+        if glyph == Some("#") && !has_cloud && f.as_ref().is_none_or(|f| matches!(f, isorun_scene::Feature::Other { .. })) {
             base.kind = CellKind::Wall;
             base.occluder = true;
             base.wall_tile = Some(bg_idx);

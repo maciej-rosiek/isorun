@@ -15,6 +15,7 @@
 use super::console::STAT_WIDTH;
 use super::rows::{blank, cut_row, from_formatted, join_rows, pad_row, row_length, wrap_row, BarPaint, Bg, Row, Span};
 use isorun_webtiles::{has_status, index_to_letter, Obj, PlayerState};
+use once_cell::sync::Lazy;
 use regex::Regex;
 
 /// style.css `.stats_caption`: brown
@@ -93,6 +94,14 @@ fn noise_full(cat: &str) -> [u8; 3] {
 }
 
 /// player.js `stat_boosters`: a status that paints the stat lightblue
+static QUIVER_FAIL_RATE: Lazy<Regex> = Lazy::new(|| Regex::new(r" \(\d+%\)((?:<[^>]*>)*\s*)$").unwrap());
+
+/// The server's quiver line without the fail rate crawl adds to a spell (quiver.cc:
+/// "Cast: Magic Dart (5%)"), wherever Isorun shows the line.
+pub fn quiver_line(desc: &str) -> String {
+    QUIVER_FAIL_RATE.replace(desc, "$1").into_owned()
+}
+
 fn booster(name: &str) -> Regex {
     Regex::new(match name {
         "str" | "int" | "dex" => "vitalised",
@@ -476,7 +485,7 @@ pub fn stats_rows(p: &PlayerState, opts: &Obj, prev: BarMemory, width: usize, po
     if p.offhand_weapon {
         rows.push(cut_row(vec![cap(&format!("{})", index_to_letter(p.offhand_index))), Span::new(" "), wielded_weapon(p, true)], width, true));
     }
-    rows.push(cut_row(from_formatted(&p.quiver_desc, None), width, true));
+    rows.push(cut_row(from_formatted(&quiver_line(&p.quiver_desc), None), width, true));
 
     // status lights: only entries with a light, in the server's colour and order, wrapped
     let mut lights: Row = vec![];
@@ -558,6 +567,13 @@ fn noise_row(p: &PlayerState, prev: BarMemory, next: &mut BarMemory, split: usiz
 mod tests {
     use super::*;
     use isorun_webtiles::StatusEntry;
+
+    #[test]
+    fn the_quiver_line_drops_a_spells_fail_rate() {
+        assert_eq!(quiver_line("<white>Cast: Magic Dart (5%)</white>"), "<white>Cast: Magic Dart</white>");
+        assert_eq!(quiver_line("Cast: Magic Dart (12%)"), "Cast: Magic Dart");
+        assert_eq!(quiver_line("<lightgrey>a) 20 darts (quivered)</lightgrey>"), "<lightgrey>a) 20 darts (quivered)</lightgrey>");
+    }
 
     fn text(r: &Row) -> String {
         r.iter().map(|s| s.text.as_str()).collect()

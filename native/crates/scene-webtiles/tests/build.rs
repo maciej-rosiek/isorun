@@ -99,6 +99,11 @@ fn needs_two_of_three_signals() {
     assert_eq!(classify_feature(Some("DNGN_STONE_STAIRS_DOWN"), Some(">"), Some(13)), Some(stairs(UpDown::Down)));
     assert!(matches!(classify_feature(Some("DNGN_STONE_STAIRS_DOWN"), Some("."), Some(1)), Some(Feature::Stairs { .. })));
     assert_eq!(classify_feature(Some("DNGN_CLOSED_DOOR"), Some("+"), Some(5)), Some(Feature::Door { state: DoorState::Closed }));
+    // a gate's pieces are doors by their name alone, so a targeter's glyph over them does not break the gate apart
+    assert_eq!(classify_feature(Some("DNGN_GATE_CLOSED_LEFT"), Some("*"), Some(5)), Some(Feature::Door { state: DoorState::Closed }));
+    assert_eq!(classify_feature(Some("DNGN_VGATE_OPEN_MIDDLE"), Some("*"), Some(5)), Some(Feature::Door { state: DoorState::Open }));
+    assert_eq!(classify_feature(Some("DNGN_GATE_RUNED_LEFT"), None, None), Some(Feature::Door { state: DoorState::Runed }));
+    assert_eq!(classify_feature(Some("DNGN_BROKEN_DOOR"), None, None), Some(Feature::Door { state: DoorState::Open }));
     assert_eq!(classify_feature(Some("DNGN_ENTER_SHOP"), None, Some(15)), Some(Feature::Shop));
     assert_eq!(classify_feature(Some("DNGN_ALTAR_ZIN"), Some("_"), Some(15)), Some(Feature::Altar { god: Some("zin".into()) }));
     assert_eq!(classify_feature(Some("DNGN_ENTER_LAIR"), Some(">"), Some(14)), Some(Feature::Portal));

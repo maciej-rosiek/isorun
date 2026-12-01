@@ -169,7 +169,7 @@ mod tests {
         ServerInfo {
             id: "cdi".into(),
             name: "CDI".into(),
-            region: None,
+            location: None,
             ws: "wss://crawl.dcss.io/socket".into(),
             http: "https://crawl.dcss.io".into(),
             host: "crawl.dcss.io".into(),

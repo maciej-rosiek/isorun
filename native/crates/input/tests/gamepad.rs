@@ -149,6 +149,14 @@ fn a_bluetooth_pad_skips_the_gaps_and_takes_the_triggers_off_axes_5_and_4() {
 }
 
 #[test]
+fn a_pad_chrome_on_android_left_unmapped_has_its_17_buttons_in_standard_order_and_only_the_sticks_on_its_axes() {
+    for i in 0..17 {
+        assert_eq!(held(&raw(17, vec![0.0, 0.0, 0.0, 0.0], &[i])), vec![i]);
+    }
+    assert_eq!(standard_view(&raw(17, vec![0.1, 0.2, 0.3, 0.4], &[])).1, vec![0.1, 0.2, 0.3, 0.4]);
+}
+
+#[test]
 fn a_resting_raw_pad_presses_nothing() {
     assert!(held(&raw(11, vec![0.0, 0.0, -1.0, 0.0, 0.0, -1.0, 0.0, 0.0], &[])).is_empty());
     assert!(held(&raw(15, vec![0.0, 0.0, 0.0, 0.0, -1.0, -1.0, 0.0, 0.0], &[])).is_empty());

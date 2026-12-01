@@ -16,7 +16,7 @@ pub struct ServerInfo {
     pub id: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub region: Option<String>,
+    pub location: Option<String>,
     pub ws: String,
     pub http: String,
     pub host: String,
@@ -35,7 +35,7 @@ pub fn offline_server() -> ServerInfo {
     ServerInfo {
         id: "offline".into(),
         name: "Offline".into(),
-        region: None,
+        location: None,
         ws: String::new(),
         http: String::new(),
         host: "this device".into(),
@@ -92,7 +92,7 @@ pub fn add_server(url: &str) -> Result<ServerInfo, String> {
         return Ok(had);
     }
     let ws = format!("{}{host}/socket", if scheme == "http" { "ws://" } else { "wss://" });
-    let info = ServerInfo { id: host.clone(), name: host.clone(), region: None, ws, http: format!("{scheme}://{host}"), host, custom: true, offline: false };
+    let info = ServerInfo { id: host.clone(), name: host.clone(), location: None, ws, http: format!("{scheme}://{host}"), host, custom: true, offline: false };
     let mut custom: Vec<ServerInfo> = load(KEY, Vec::new());
     custom.retain(|s| s.id != info.id);
     custom.push(info.clone());

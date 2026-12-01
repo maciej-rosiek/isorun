@@ -491,7 +491,7 @@ impl Hud {
                 checking: self.probe.is_some(),
                 pad: (cx.device == Device::Pad).then_some(cx.pad),
                 weapon: crate::gear::weapon_line(p),
-                quiver: p.quiver_desc.clone(),
+                quiver: crate::grid::stats::quiver_line(&p.quiver_desc),
             };
             screen_up.own_keys = self.screens_read_keys;
             let mut events = vec![];
@@ -541,7 +541,7 @@ impl Hud {
         let p = &st.player;
         let items = pack_items(&p.inv);
         let quiver_available = p.extra.get("quiver_available").is_some_and(isorun_webtiles::truthy);
-        let quiver = if quiver_available { formatted_string_to_text(&p.quiver_desc) } else { String::new() };
+        let quiver = if quiver_available { formatted_string_to_text(&crate::grid::stats::quiver_line(&p.quiver_desc)) } else { String::new() };
         let consumables = action_panel_items(st).iter().filter_map(|c| items.iter().find(|i| i.item.slot == c.item.slot).cloned()).collect();
         let quiver_item = items.iter().find(|i| i.item.slot == p.quiver_item).cloned();
         SlotSources { spells: &self.memory.spells, abilities: &self.memory.abilities, consumables, items, quiver, quiver_item }

@@ -825,7 +825,7 @@ impl FrontEnd {
             let ping = self.ping_of(&sv).map(|ms| format!(" · {ms} ms")).unwrap_or_default();
             let sub = format!(
                 "{}{}{}",
-                if sv.custom { "added on this device".to_string() } else { words::server_where(sv.region.as_deref(), &sv.host) },
+                if sv.custom { "added on this device".to_string() } else { words::server_where(sv.location.as_deref(), &sv.host) },
                 if mine.is_empty() { String::new() } else { format!(" · {}", mine.join(", ")) },
                 ping
             );

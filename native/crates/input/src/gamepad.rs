@@ -569,8 +569,12 @@ pub fn standard_view(pad: &RawPad) -> (Vec<bool>, Vec<f32>) {
     if pad.standard {
         return (raw, first4());
     }
-    let bt = pad.buttons.len() >= BT_BUTTONS.len();
-    let xpad = !bt && pad.buttons.len() == XPAD_BUTTONS.len();
+    // Both Linux layouts carry the triggers on axes past the sticks. A pad with only the
+    // sticks' four is not one of them: Chrome on Android hands over a pad it has no mapping
+    // for (an AYN Thor's) with its buttons already in standard order, 17 of them, unlabelled.
+    let linux = a.len() >= 6;
+    let bt = linux && pad.buttons.len() >= BT_BUTTONS.len();
+    let xpad = linux && !bt && pad.buttons.len() == XPAD_BUTTONS.len();
     if !bt && !xpad {
         // an unknown layout: its buttons as they come, the d-pad from a hat if it has one
         let mut buttons = raw;

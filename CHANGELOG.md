@@ -4,6 +4,11 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- The server list is the official one, with where each server is: CBR2 on its new port, CRG, CBRG, CNC and CPO added, CKO and CWZ gone.
+- A pad Chrome on Android has no mapping for (an AYN Thor's) works with its buttons where they belong.
+- A vault wall dressed in feature art, like the Bailey keeps' Beogh banners, stands as a wall instead of lying on the floor.
+- Gates and double doors stay doors while you aim a spell through them, and a broken door counts as an open one.
+- The quiver no longer shows a spell's fail rate.
 - The default look keeps the tiles' own pixels (Upscale: pixel) with shallower shading depth and a thin dark outline around shapes, and the edges of monsters and items stay smooth however near the camera comes, instead of stepping along the pixel grid.
 - Changing how the tiles are painted (the Look settings) no longer garbles the characters and items in view until a reload.
 - A new look: the windows, the dock, the menus and character creation are pixel art in a darker key, iron frames over brick with skull nameplates, stone buttons, bone key caps, brass for what is selected and oxblood for the one thing to do now; the text is in a pixel font, and Settings › Interface › Pixel font makes it blockier still.

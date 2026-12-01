@@ -31,8 +31,9 @@ regex!(N_TRANSPORTER = r"^DNGN_TRANSPORTER$|^DNGN_TRANSPORTER_");
 regex!(N_LANDING = r"LANDING");
 regex!(N_TRAP = r"^DNGN_TRAP_");
 regex!(N_DOOR_SHUT = r"^DNGN_(CLOSED|RUNED|SEALED)_.*DOOR|^DNGN_.*CLOSED_DOOR|_DOOR_CLOSED");
-regex!(N_DOOR_OPEN = r"^DNGN_OPEN_.*DOOR|_DOOR_OPEN|^DNGN_.*OPEN_DOOR");
-regex!(N_PORTAL = r"^DNGN_ENTER_|^DNGN_RETURN_|^DNGN_EXIT_|^DNGN_PORTAL|^DNGN_ABYSSAL_STAIR|^DNGN_.*GATE|^DNGN_TRANSIT|^DNGN_ENTRANCE");
+regex!(N_DOOR_OPEN = r"^DNGN_OPEN_.*DOOR|_DOOR_OPEN|^DNGN_.*OPEN_DOOR|^DNGN_BROKEN_.*DOOR");
+regex!(N_GATE = r"^DNGN_V?GATE_");
+regex!(N_PORTAL = r"^DNGN_ENTER_|^DNGN_RETURN_|^DNGN_EXIT_|^DNGN_PORTAL|^DNGN_ABYSSAL_STAIR|^DNGN_TRANSIT|^DNGN_ENTRANCE");
 
 fn strip<'a>(s: &'a str, prefix: &str) -> &'a str {
     s.strip_prefix(prefix).unwrap_or(s)
@@ -114,6 +115,17 @@ pub fn classify_feature_with(name: Option<&str>, glyph: Option<&str>, mf: Option
         }))
     } else if N_DOOR_OPEN.is_match(n) {
         Some(door(DoorState::Open))
+    } else if N_GATE.is_match(n) {
+        // a door in a row of doors wears a piece of gate art (tilepick.cc `door_connect`); a broken one hangs open
+        Some(door(if n.contains("_CLOSED_") {
+            DoorState::Closed
+        } else if n.contains("_RUNED_") {
+            DoorState::Runed
+        } else if n.contains("_SEALED_") {
+            DoorState::Sealed
+        } else {
+            DoorState::Open
+        }))
     } else if N_PORTAL.is_match(n) {
         Some(Feature::Portal)
     } else if !n.is_empty() {
