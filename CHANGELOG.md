@@ -4,6 +4,7 @@ Notable changes to Isorun, newest first.
 
 ## 0.1.6 — 2026-10-22
 
+- Hold RB to reach with a polearm (crawl's v): the pad shows Reach beside Fire whenever a reach weapon has a target, and the aim says Reach or Hit where it said Fire.
 - Gear that changes your spell failure (and, on trunk, a skill) has a Description | Spell failure switch on its description, so a pad or touch player can see the rates too.
 - Gozag's Potion Petition and Call Merchant, Nemelex's Draw Three and the choice of your ancestor's gender list their choices on the prompt card, so a pad or touch player can answer them; the petition no longer gets stuck.
 - The server list is the official one, with where each server is: CBR2 on its new port, CRG, CBRG, CNC and CPO added, CKO and CWZ gone.

@@ -8,7 +8,7 @@ use crate::pack_tabs::{neighbour, pack_strip};
 use isorun_scene::{is_threat, BillboardKind, CellKind, Dir8, Feature, Scene, SceneCell};
 use isorun_webtiles::{
     floor_items_label, formatted_string_to_spans, formatted_string_to_text, is_stationary_item_name, GameMessage, GameState, MenuState, MouseMode, Phase,
-    UiState,
+    PlayerState, UiState,
 };
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -258,6 +258,8 @@ pub struct Context {
     pub hostiles_in_view: usize,
     /// HP or MP below its maximum: resting would do something.
     pub injured: bool,
+    /// The primary attack (`v`) reaches past the cell ahead (`reaches`), so the bar offers RB's hold when a hostile is in view.
+    pub reaches: bool,
     /// Targeting: what the server's cursor rests on, so the bar can say what A will describe.
     pub cursor: Option<Target>,
     /// The targeting is the look mode `x` opened (runner `examining`). Filled by the app.
@@ -278,6 +280,10 @@ pub struct Context {
     pub monsters_in_view: usize,
     /// an aim that can change what it throws: crawl's hint names `Q - select action`
     pub aim_quiver: bool,
+    /// An aim the primary attack opened (`v`, quiver.cc `melee_action::trigger`): the verb of its
+    /// top line, `Reach: a) +0 spear` (`melee_action::quiver_verb`: reach, cleave, hit, punch or a
+    /// form's), so the bar says what A will do.
+    pub aim_verb: Option<String>,
     /// the level map's cursor stands where the player does
     pub map_cursor_home: bool,
     /// Character creation's way back, as the screen offers it (newgame.cc): Backspace (8) or a
@@ -957,6 +963,22 @@ fn newgame_back(data: &isorun_webtiles::Obj) -> Option<i32> {
     None
 }
 
+re!(AIM_VERB_RE, r"^([A-Z][a-z]*(?: [a-z]+)*): [a-zA-Z-]\) ");
+
+/// Whether the primary attack (`v`) reaches past the cell ahead, as player.cc `reach_range`
+/// counts it: a polearm in either hand (item-prop.cc `weapon_reach`: the Polearms skill, the
+/// Lochaber axe, Rift), or the `Reach+` light (DUR_REACH). The server sends neither the reach
+/// nor the weapon's skill, and `sub_type` numbers move between versions, so the weapon goes by
+/// its name. A name this misses only costs the hint: RB's hold is there all the same, and
+/// autofight reaches on its own.
+pub fn reaches(p: &PlayerState) -> bool {
+    static REACH_WEAPON: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"(?i)\b(spears?|tridents?|trishulas?|halberds?|glaives?|bardiches?|scythes?|partisans?|lances?|Lochaber axe|Rift)\b").unwrap()
+    });
+    let named = |i: i64| i >= 0 && p.inv.get(&i).and_then(|it| it.name.as_deref()).is_some_and(|n| REACH_WEAPON.is_match(n));
+    named(p.weapon_index) || named(p.offhand_index) || p.status.iter().any(|s| s.light.as_deref() == Some("Reach+"))
+}
+
 /// The context of a frame: the mode, what is ahead (the way the player last stepped,
 /// `heading`) and underfoot, and what the prompt, menu or aim up offers.
 pub fn derive_context(state: &GameState, scene: &Scene, heading: Dir8, layer: Layer) -> Context {
@@ -980,6 +1002,7 @@ pub fn derive_context(state: &GameState, scene: &Scene, heading: Dir8, layer: La
     if p.hp < p.hp_max || p.mp < p.mp_max {
         ctx.injured = true;
     }
+    ctx.reaches = reaches(p);
     if mode == Mode::Yesno || mode == Mode::Prompt {
         ctx.prompt = parse_prompt(state);
     }
@@ -1006,10 +1029,16 @@ pub fn derive_context(state: &GameState, scene: &Scene, heading: Dir8, layer: La
     if mode == Mode::Targeting {
         // directn.cc: a fire's aim prints "Q - select action" in its hint; a spell's does not, and cycles nothing
         let lines = &state.messages.lines;
-        for l in lines.iter().rev().take(6) {
-            let t = formatted_string_to_text(&l.text);
+        let start = lines.len().saturating_sub(6);
+        for i in (start..lines.len()).rev() {
+            let t = formatted_string_to_text(&lines[i].text);
             if t.starts_with("Press: ") {
                 ctx.aim_quiver = t.contains("select action");
+                // the primary attack's line comes just before (directn.cc `describe_cell`); a fire's is the quiver's, a spell's names no item
+                if !ctx.aim_quiver && i > 0 {
+                    let top = formatted_string_to_text(&lines[i - 1].text);
+                    ctx.aim_verb = AIM_VERB_RE.captures(top.trim()).map(|c| c[1].to_string());
+                }
                 break;
             }
         }

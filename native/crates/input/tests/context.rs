@@ -432,3 +432,38 @@ fn the_letter_picker_names_what_each_letter_holds() {
     assert_eq!(p.options.len(), 52);
     assert_eq!(p.options[0].held.as_deref(), Some("a +0 dagger"));
 }
+
+// ---------------------------------------------------------------------------
+// the primary attack (`v`): what reaches, and what its aim says
+
+fn wielding(name: &str, light: Option<&str>) -> Context {
+    let mut st = playing();
+    reduce(&mut st, &json!({ "msg": "player", "inv": { "0": { "base_type": 0, "quantity": 1, "name": name } }, "weapon_index": 0 }));
+    if let Some(l) = light {
+        reduce(&mut st, &json!({ "msg": "player", "status": [{ "light": l }] }));
+    }
+    derive_context(&st, &room(), HEADING, Layer::Micro)
+}
+
+#[test]
+fn a_polearm_in_hand_reaches_and_a_sword_only_with_the_reach_light() {
+    assert!(wielding("a +0 spear", None).reaches);
+    assert!(wielding("the +7 glaive \"Wyrmbane\"", None).reaches);
+    assert!(wielding("a +2 Lochaber axe", None).reaches);
+    assert!(!wielding("a +0 long sword", None).reaches);
+    assert!(wielding("a +0 long sword", Some("Reach+")).reaches);
+}
+
+#[test]
+fn the_aim_takes_its_verb_from_its_top_line_and_a_fires_or_a_spells_has_none() {
+    let aim = |top: &str, press: &str| {
+        let mut st = playing();
+        st.input_mode = MouseMode::TARGET;
+        msgs(&mut st, &[(top, 100, 0), (press, 100, 0)]);
+        derive_context(&st, &room(), HEADING, Layer::Micro).aim_verb
+    };
+    assert_eq!(aim("<lightgrey>Reach: a) +0 spear</lightgrey>", "Press: ? - help, Shift-Dir - straight line"), Some("Reach".into()));
+    assert_eq!(aim("Hit: a) +0 long sword", "Press: ? - help"), Some("Hit".into()));
+    assert_eq!(aim("Throw: b) 23 darts", "Press: ? - help, Q - select action"), None);
+    assert_eq!(aim("Casting: Magic Dart", "Press: ? - help"), None);
+}

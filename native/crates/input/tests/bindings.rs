@@ -384,7 +384,8 @@ fn triggers_are_actions_never_modifiers() {
     for layer in [Layer::Micro, Layer::Macro, Layer::Info] {
         let t = binding_table(&Context { layer, ..ctx() });
         assert_eq!(t.get(Button::A), Some(&Action::Contextual { alt: None }));
-        assert_eq!(t.get(Button::RB), Some(&Action::Fire));
+        assert_eq!(tap(t.get(Button::RB)), Some(&Action::Fire));
+        assert_eq!(seq_of(hold_of(t.get(Button::RB))), text("v"));
         assert_eq!(t.get(Button::RT), Some(&Action::Fight));
         assert_eq!(seq_of(tap(t.get(Button::LT))), text("o"));
         assert_eq!(hold_of(t.get(Button::LT)), Some(&ui(UiOp::InstantExplore)));
@@ -430,11 +431,38 @@ fn offers_wait_rest_on_lb_only_while_hurt_with_nothing_in_view() {
 fn shows_the_readied_action_on_rb_when_there_is_something_to_shoot() {
     let c = Context { readied_action: Some("Stone Arrow".into()), hostiles_in_view: 1, ..ctx() };
     assert!(prompt_labels(&c).iter().any(|l| l.button == Button::RB && l.label == "Stone Arrow"));
-    assert_eq!(binding_table(&c).get(Button::RB), Some(&Action::Fire));
+    assert_eq!(tap(binding_table(&c).get(Button::RB)), Some(&Action::Fire));
     assert!(prompt_labels(&Context { readied_action: Some("Stone Arrow".into()), ahead: ogre(), ..ctx() }).iter().any(|l| l.button == Button::RB));
     assert!(!prompt_labels(&Context { readied_action: Some("Stone Arrow".into()), ..ctx() }).iter().any(|l| l.button == Button::RB));
     assert_eq!(action_label(&Action::Fire, &ctx()), "Fire");
     assert!(!prompt_labels(&ctx()).iter().any(|l| l.button == Button::RB));
+}
+
+#[test]
+fn rb_held_is_the_primary_attack_reach_with_reach_attack_without() {
+    let c = Context { hostiles_in_view: 1, reaches: true, ..ctx() };
+    let rb = bar_labels(&c).into_iter().find(|l| l.button == Button::RB).unwrap();
+    assert_eq!((rb.label.as_str(), rb.hold.as_deref()), ("Fire", Some("Reach")));
+    let rb = bar_labels(&Context { hostiles_in_view: 1, ..ctx() }).into_iter().find(|l| l.button == Button::RB).unwrap();
+    assert_eq!(rb.hold.as_deref(), Some("Attack"));
+    assert!(control_sheet().iter().any(|r| r.button == Button::RB && r.tap == "Fire" && r.hold.as_deref() == Some("Reach")));
+    // the aim it opens is any aim: A and RB strike where the cursor is
+    assert_eq!(binding_table(&Context { mode: Mode::Targeting, ..ctx() }).get(Button::RB), Some(&Action::Fire));
+}
+
+#[test]
+fn the_reach_is_the_situations_own_with_a_hostile_in_view_quivered_or_not() {
+    let rb = |c: &Context| prompt_labels(c).into_iter().find(|l| l.button == Button::RB);
+    assert_eq!(rb(&Context { reaches: true, hostiles_in_view: 1, ..ctx() }).and_then(|l| l.hold), Some("Reach".into()));
+    assert!(rb(&Context { reaches: true, ..ctx() }).is_none());
+    assert!(rb(&Context { hostiles_in_view: 1, ..ctx() }).is_none());
+}
+
+#[test]
+fn the_primary_attacks_aim_says_its_verb_rather_than_fire() {
+    let aim = Context { mode: Mode::Targeting, aim_verb: Some("Reach".into()), cursor: Some(ogre()), ..ctx() };
+    assert_eq!(action_label(&Action::Fire, &aim), "Reach ogre");
+    assert_eq!(action_label(&Action::Fire, &Context { aim_verb: None, ..aim.clone() }), "Fire at ogre");
 }
 
 #[test]
@@ -633,7 +661,10 @@ fn y_cycles_the_quiver_inside_the_aim() {
 
 #[test]
 fn rb_is_the_same_action_before_and_inside_the_aim() {
-    assert_eq!(resolve(&press(Button::RB), &ctx()), Some(Action::Fire));
+    // the second tap may land either side of the server reporting the aim; both send f (CMD_TARGET_SELECT inside the prompt).
+    // On the map RB is a tap-or-hold, so its shot goes on release; inside the aim it goes on press
+    assert_eq!(resolve(&press(Button::RB), &ctx()), None);
+    assert_eq!(resolve(&PadEvent::Release { button: Button::RB, t: 100.0, held: 100.0 }, &ctx()), Some(Action::Fire));
     assert_eq!(resolve(&press(Button::RB), &Context { mode: Mode::Targeting, ..ctx() }), Some(Action::Fire));
     assert_eq!(resolve(&PadEvent::Repeat { button: Button::RB, n: 1 }, &Context { mode: Mode::Targeting, ..ctx() }), None);
     assert_eq!(seq_of(binding_table(&Context { mode: Mode::Targeting, hostiles_in_view: 2, ..ctx() }).get(Button::LB)), text("+"));

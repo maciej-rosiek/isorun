@@ -265,6 +265,15 @@ pub fn autofight() -> Action {
 pub fn level_map() -> Action {
     k("X", "Level map")
 }
+/// Crawl's primary attack in a direction (`v`, CMD_PRIMARY_ATTACK; "evoke wielded" before
+/// 0.26): a polearm's reach. RB's hold, as Rest is LB's. Named "Reach" on the sheet and wherever
+/// it reaches; "Attack" where it would only hit the cell ahead (`action_label`).
+fn primary_attack() -> Action {
+    k("v", "Reach")
+}
+fn is_primary_attack(a: &Action) -> bool {
+    single_text(a) == Some("v") && a.label() == Some("Reach")
+}
 
 /// A binding table: what each button does now.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -305,7 +314,7 @@ impl std::ops::Index<Button> for Table {
     }
 }
 
-/// Direct controls: no trigger layers, and only wait/rest uses a hold.
+/// Direct controls: no trigger layers; wait/rest and fire/reach use a hold.
 pub fn command_table() -> Table {
     use Button::*;
     Table::default()
@@ -317,8 +326,12 @@ pub fn command_table() -> Table {
         // The right hand attacks -- a shot on RB, autofight on RT, which repeats while held -- and the left hand does
         // everything that is not attacking. Explore and autofight stay on opposite hands. Wait and rest are the
         // same verb at two lengths, so they share LB, beside autoexplore: the left hand passes the time.
+        // A shot and a reach are the same verb at two lengths too: held, RB is crawl's primary attack
+        // (`primary_attack`), which is how a polearm reaches the monster it is aimed at; autofight reaches
+        // only the one it picks. The aim it opens is an aim like a shot's (`targeting_table`), so A or RB
+        // strikes where the cursor is
         .with(LB, hold(k(".", "Wait one turn"), k("5", "Rest")))
-        .with(RB, Action::Fire)
+        .with(RB, hold(Action::Fire, primary_attack()))
         .with(LT, hold(k("o", "Autoexplore"), Action::ui(UiOp::InstantExplore)))
         .with(RT, Action::Fight)
         // L3 puts the pad's cursor on the dock; R3 examines
@@ -895,6 +908,10 @@ fn is_contextual(a: &Action, ctx: &Context) -> bool {
             if is_rest(a) && rest_worthwhile(ctx) {
                 return true;
             }
+            // the reach is the situation's own while there is a hostile for it, as rest is while hurt with none
+            if is_primary_attack(a) {
+                return ctx.mode == Mode::Command && ctx.reaches && threatened(ctx);
+            }
             // the quiver cycle names the shot it would swap to, so it stands in the corner while there is one to swap
             if is_quiver_cycle(a) {
                 return ctx.mode == Mode::Targeting && !ctx.examining && ctx.readied_action.is_some();
@@ -1054,6 +1071,10 @@ pub fn action_label(a: &Action, ctx: &Context) -> String {
                     return coloured_text(t, LOG_DEFAULT_COLOUR, true);
                 }
             }
+            // without reach, `v` only hits the cell it is aimed at
+            if is_primary_attack(a) && !ctx.reaches {
+                return "Attack".into();
+            }
             label.clone()
         }
         Action::Contextual { alt } => {
@@ -1073,9 +1094,11 @@ pub fn action_label(a: &Action, ctx: &Context) -> String {
         }
         Action::Fire => {
             if ctx.mode == Mode::Targeting && !ctx.examining {
+                // the primary attack's aim says its own verb (Reach, Hit), as its top line does
+                let (verb, at) = ctx.aim_verb.as_ref().map_or(("Fire", "Fire at"), |v| (v.as_str(), v.as_str()));
                 return match &ctx.cursor {
-                    Some(c) if !c.is_none() => format!("Fire at {}", c.label()),
-                    _ => "Fire".into(),
+                    Some(c) if !c.is_none() => format!("{at} {}", c.label()),
+                    _ => verb.into(),
                 };
             }
             ctx.readied_action.clone().unwrap_or_else(|| "Fire".into())
