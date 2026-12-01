@@ -272,6 +272,22 @@ fn names_the_water_shorelines_among_the_overlays() {
 }
 
 #[test]
+fn names_the_targeters_landing_wash_as_translucent_so_it_blends_instead_of_being_alpha_tested_away() {
+    let gd = gd();
+    let mut st = replayed();
+    let landing = gd.dngn.id("LANDING").unwrap();
+    let mut floor = first_floor(&st);
+    let t = floor.t.get_or_insert_with(Default::default);
+    t.ov.get_or_insert_with(Vec::new).push(landing as i64);
+    let at = (floor.x, floor.y);
+    put(&mut st, floor);
+    let scene = full(&st);
+    let f = scene.cell(at.0, at.1).unwrap();
+    assert!(f.overlays.contains(&landing));
+    assert_eq!(f.translucent, vec![landing]);
+}
+
+#[test]
 fn names_the_travel_exclusion_marks_as_translucent_on_a_floor_and_on_a_wall_face() {
     let gd = gd();
     let mut st = replayed();
@@ -358,6 +374,36 @@ fn builds_a_scene_with_walls_floors_and_monsters() {
     }
     // walls are never roofed
     assert!(!scene.cells.values().any(|c| c.occluder && c.ceiling_tile.is_some()));
+}
+
+#[test]
+fn roofs_no_cell_in_bookcases_torches_or_windows_while_there_is_masonry_to_roof_it_with() {
+    let gd = gd();
+    let st = replayed();
+    let walls: Vec<MapCell> = cells(&st)
+        .into_iter()
+        .filter(|c| bg_of(gd, c).is_some_and(|v| (v as i64) >= gd.ranges.floor_max && (v as i64) < gd.ranges.wall_max))
+        .cloned()
+        .collect();
+    assert!(walls.len() > 50);
+    for name in ["WALL_CRYSTAL_BOOKCASE", "WALL_STUDIO", "WALL_STONE_MAGIC_SHELF", "WALL_BRICK_DARK_2_TORCH", "DNGN_TRANSPARENT_STONE", "WALL_BARS_RED"] {
+        let fitting = gd.dngn.id(name).unwrap_or_else(|| panic!("{name}"));
+        let dress = |every: bool| {
+            let mut st = st.clone();
+            // two walls in three: more of the fitting than of the masonry, and whole runs of it
+            for (_, c) in walls.iter().enumerate().filter(|(i, _)| every || i % 3 != 0) {
+                let mut c = c.clone();
+                set_bg(&mut c, fitting);
+                put(&mut st, c);
+            }
+            full(&st)
+        };
+        let scene = dress(false);
+        assert_ne!(scene.level.ceiling_tile, Some(fitting), "{name}");
+        assert!(!scene.cells.values().any(|c| c.ceiling_tile == Some(fitting)), "{name}");
+        // a level built of nothing else is roofed in it all the same
+        assert_eq!(dress(true).level.ceiling_tile, Some(fitting), "{name}");
+    }
 }
 
 fn lids(s: &Scene) -> Vec<(i32, i32, i64)> {

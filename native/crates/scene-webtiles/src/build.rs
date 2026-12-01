@@ -116,6 +116,7 @@ names!(
         THREAT_GHOST_NASTY,
         TRAVEL_EXCLUSION_BG,
         TRAVEL_EXCLUSION_CENTRE_BG,
+        LANDING,
         REMEMBERED_INVIS,
     }
 );
@@ -542,20 +543,25 @@ pub fn build_scene(state: &GameState, gd: &Gamedata, opts: BuildOptions) -> Scen
             }
         }
     }
-    // the dominant wall tile as the ceiling; a tie goes to the lower tile id
+    // the dominant wall tile as the ceiling: the commonest masonry, a fitting only on a level built of nothing else;
+    // a tie goes to the lower tile id
     let mut wall_counts: HashMap<TileId, usize> = HashMap::new();
     for &b in wall_base.values() {
         *wall_counts.entry(b).or_default() += 1;
     }
-    scene.level.ceiling_tile = wall_counts.iter().map(|(&t, &n)| (n, std::cmp::Reverse(t))).max().map(|(_, t)| t.0);
+    let fittings: HashSet<TileId> = wall_counts.keys().copied().filter(|&t| !roofs(gd.dngn.name(t))).collect();
+    let commonest = |of_masonry: bool| {
+        wall_counts.iter().filter(|(t, _)| !of_masonry || !fittings.contains(t)).map(|(&t, &n)| (n, std::cmp::Reverse(t))).max().map(|(_, t)| t.0)
+    };
+    scene.level.ceiling_tile = commonest(true).or_else(|| commonest(false));
     match (&rebuild, prev) {
         (Some(_), Some(p)) => {
             // the lids depend on the walls alone: cells carried over keep theirs unless a wall within reach changed,
             // and a new dominant wall type is a new lid for every cell out of reach of any wall
             if p.level.ceiling_tile != scene.level.ceiling_tile {
-                assign_ceilings(&mut scene, &wall_base, None, None);
+                assign_ceilings(&mut scene, &wall_base, &fittings, None, None);
             } else {
-                assign_ceilings(&mut scene, &wall_base, Some(p), Some(&near(&walls_changed, CEILING_REACH)));
+                assign_ceilings(&mut scene, &wall_base, &fittings, Some(p), Some(&near(&walls_changed, CEILING_REACH)));
             }
         }
         _ => {
@@ -563,7 +569,7 @@ pub fn build_scene(state: &GameState, gd: &Gamedata, opts: BuildOptions) -> Scen
                 (Some(p), Some(w)) if p.level.ceiling_tile == scene.level.ceiling_tile && w.walls == wall_base => Some(p),
                 _ => None,
             };
-            assign_ceilings(&mut scene, &wall_base, reuse, None);
+            assign_ceilings(&mut scene, &wall_base, &fittings, reuse, None);
         }
     }
     sort_monsters(&mut scene);
@@ -654,14 +660,20 @@ fn near(keys: &[CellKey], reach: i32) -> HashSet<CellKey> {
 /// Roof each open cell in the wall type nearest it. Every wall within `CEILING_REACH`
 /// (Chebyshev) votes for its base tile, nearer walls counting more, so a vault of other
 /// masonry keeps its own lid up to its doorway and a stray odd block does not recolour a whole
-/// corridor. Cells out of reach of any wall, and ties, keep the level ceiling and get no
-/// per-cell tile.
+/// corridor. `fittings` (`roofs`) have no vote. Cells out of reach of any other wall, and ties,
+/// keep the level ceiling and get no per-cell tile.
 ///
 /// `reuse` is a scene voted from the same walls under the same level lid: a cell it has keeps
 /// the lid it had there, and only cells new since then (or in `revote`, a wall within reach
 /// having changed) are voted on. The votes are most of a build's cost and the walls seldom
 /// change.
-fn assign_ceilings(scene: &mut Scene, wall_base: &HashMap<CellKey, TileId>, reuse: Option<&Scene>, revote: Option<&HashSet<CellKey>>) {
+fn assign_ceilings(
+    scene: &mut Scene,
+    wall_base: &HashMap<CellKey, TileId>,
+    fittings: &HashSet<TileId>,
+    reuse: Option<&Scene>,
+    revote: Option<&HashSet<CellKey>>,
+) {
     let Some(level) = scene.level.ceiling_tile else { return };
     let r = CEILING_REACH;
     for (&key, cell) in scene.cells.iter_mut() {
@@ -687,7 +699,7 @@ fn assign_ceilings(scene: &mut Scene, wall_base: &HashMap<CellKey, TileId>, reus
                 if dx == 0 && dy == 0 {
                     continue;
                 }
-                let Some(&base) = wall_base.get(&cell_key(cell.x + dx, cell.y + dy)) else { continue };
+                let Some(&base) = wall_base.get(&cell_key(cell.x + dx, cell.y + dy)).filter(|b| !fittings.contains(b)) else { continue };
                 let w = r + 1 - dx.abs().max(dy.abs());
                 match votes.iter_mut().find(|v| v.0 == base) {
                     Some(v) => v.1 += w,
@@ -705,6 +717,15 @@ fn assign_ceilings(scene: &mut Scene, wall_base: &HashMap<CellKey, TileId>, reus
         }
         cell.ceiling_tile = (!votes.is_empty() && pick != level).then_some(pick);
     }
+}
+
+/// Walls that are fittings rather than masonry: bookcases and shelves, a torch in its sconce, a
+/// spout of water, and the walls you see through (glass, clear rock, bars and grates). They stand
+/// where a wall would, but nothing is built over them, so no lid is made of them: the masonry
+/// beyond them roofs the floor beside them.
+pub fn roofs(name: Option<&str>) -> bool {
+    static FITTING: Lazy<Regex> = Lazy::new(|| Regex::new(r"BOOKCASE|^WALL_STUDIO$|MAGIC_SHELF|_TORCH$|_LEAK$|TRANSPARENT|CLEAR|^WALL_BARS|GRATE").unwrap());
+    !FITTING.is_match(name.unwrap_or(""))
 }
 
 // ---------------------------------------------------------------------------
@@ -955,7 +976,9 @@ impl Decor {
                 self.shores.push(id);
             }
         }
-        if Some(id) == ctx.d.TRAVEL_EXCLUSION_BG || Some(id) == ctx.d.TRAVEL_EXCLUSION_CENTRE_BG {
+        // the travel exclusion's marks, and the green LANDING wash a targeter lays on the cells a spell reaches round its
+        // aim (Airstrike's open neighbours), under half alpha all over, which the alpha test would drop entirely
+        if [ctx.d.TRAVEL_EXCLUSION_BG, ctx.d.TRAVEL_EXCLUSION_CENTRE_BG, ctx.d.LANDING].contains(&Some(id)) {
             self.translucent.push(id);
         }
     }
