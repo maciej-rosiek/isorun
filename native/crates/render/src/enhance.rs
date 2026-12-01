@@ -268,13 +268,15 @@ fn drop_painted_shadow(px: &mut [u8], w: usize, h: usize) {
     }
 }
 
-/// DCSS outlines every sprite in one black pixel, four after upscaling; trim the outer half.
-fn trim_outline(px: &mut [u8], w: usize, h: usize) {
-    let distance = edge_distance(px, w, h, OUTLINE_TRIM + 1.0);
+/// DCSS outlines every sprite in one black pixel, four after upscaling; trim the outer half. Art
+/// drawn `detail` times finer has outlines as many times thinner, so the trim is too.
+fn trim_outline(px: &mut [u8], w: usize, h: usize, detail: u32) {
+    let trim = OUTLINE_TRIM / detail as f32;
+    let distance = edge_distance(px, w, h, trim + 1.0);
     for i in 0..w * h {
         let o = i * 4;
         let l = 0.299 * px[o] as f32 + 0.587 * px[o + 1] as f32 + 0.114 * px[o + 2] as f32;
-        if px[o + 3] >= 128 && distance[i] <= OUTLINE_TRIM && l < OUTLINE_LUMINANCE {
+        if px[o + 3] >= 128 && distance[i] <= trim && l < OUTLINE_LUMINANCE {
             px[o + 3] = 0;
         }
     }
@@ -610,7 +612,7 @@ pub fn enhance_tile(job: &TileJob) -> EnhancedTile {
     let mut colour = upscale_by(&source, source_w, source_h, job.paint.upscale, scale / detail);
     let (w, h) = ((job.w * scale) as usize, (job.h * scale) as usize);
     if sprite {
-        trim_outline(&mut colour, w, h);
+        trim_outline(&mut colour, w, h, detail);
         round_silhouette(&mut colour, w, h, scale);
     }
     if job.paint.lift != 1.0 {
