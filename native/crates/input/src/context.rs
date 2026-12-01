@@ -468,6 +468,23 @@ re!(TRAVEL_PROMPT_RE, r"^\s*Where to\?");
 // god-prayer.cc `_prompt_ecu_worship`: the faded altar's prompt
 re!(ECU_ALTAR_RE, r"^This altar belongs to ");
 re!(HINT_ONLY_RE, r"^\(.*\)$");
+// A choice spelled `  [k] what it is` on a plain line of its own, printed just before the
+// prompt: god-abil.cc `gozag_potion_petition` lists its three offers so ("  [a] - 400 gold -
+// heal wounds, haste") over "Purchase which effect?", `_gozag_choose_shop` its merchants
+// ("  [a]   973 gold - Cranius' Magic Scroll Boutique") over "Fund which merchant?".
+re!(BRACKETED_RE, r"^\s*\[([A-Za-z0-9])\]\s+(?:-\s+)?(.+)$");
+// A message-pane menu whose rows are whole prompt-channel lines `k - label`, under a question
+// on the line above them: decks.cc `draw_three` ("You draw... (choose one card, ? for their
+// descriptions)", "a - Velocity").
+re!(ROW_RE, r"^\s*([A-Za-z0-9]) - (.+)$");
+// `draw_three`'s question: `?` describes the cards
+re!(DRAW_THREE_RE, r"^You draw\.\.\. \(choose one card, \? for their descriptions\)");
+// A choice spelled `k) label` on the prompt line: god-abil.cc `_hepliaklqana_choose_gender`
+// "Was Ancestor a) male, b) female, or c) neither?"
+re!(PAREN_KEY_RE, r"(?:^|\s)([a-z])\) ([^\s,?]+)");
+// Prompts that read a key until it is one of their choices, Esc only printing them again:
+// god-abil.cc `gozag_potion_petition` and `_gozag_choose_shop`, decks.cc `draw_three` (whose Esc is "Huh?").
+re!(NO_CANCEL_RE, r"^(Purchase which effect\?|Fund which merchant\?|You draw\.\.\. )");
 
 /// A choice spelled `k - what it does`, on the prompt line's own parenthesis
 /// (travel.cc `add_waypoint` "(0-9, D - delete waypoint)", dgn-overview.cc
@@ -515,7 +532,12 @@ fn listed_prompt(lines: &[GameMessage]) -> Option<ParsedPrompt> {
         }
     }
     let at = at?;
-    let mut text = formatted_string_to_text(&lines[at].text);
+    // a menu of whole `k - label` prompt-channel rows: the question is the line above them
+    let mut rows = at + 1;
+    while rows > 0 && lines[rows - 1].channel == Some(CH_PROMPT) && ROW_RE.is_match(&formatted_string_to_text(&lines[rows - 1].text)) {
+        rows -= 1;
+    }
+    let mut text = formatted_string_to_text(&lines[if rows <= at && rows > 0 { rows - 1 } else { at }].text);
     // a prompt line that is only its hint ("(? for menu, Esc to cancel)") asks nothing: the question is the line above
     if HINT_ONLY_RE.is_match(text.trim()) && at > 0 && lines[at - 1].channel == Some(CH_PROMPT) {
         text = formatted_string_to_text(&lines[at - 1].text);
@@ -555,8 +577,31 @@ fn listed_prompt(lines: &[GameMessage]) -> Option<ParsedPrompt> {
     for line in &lines[first..at] {
         listed(&mut options, &mut add, &line.text);
     }
+    for line in &lines[rows.min(at + 1)..=at] {
+        let t = formatted_string_to_text(&line.text);
+        if let Some(c) = ROW_RE.captures(&t) {
+            let label_at = t.len() - c[2].len();
+            add(&mut options, &c[1], &c[2], Some(log_colour_at(&line.text, char_at(&t, label_at))));
+        }
+    }
+    if DRAW_THREE_RE.is_match(&text) {
+        add(&mut options, "?", "Descriptions", None);
+    }
+    // or on the plain lines just before it, one `[k]` choice each
+    let mut bracketed = at;
+    while bracketed > 0 && BRACKETED_RE.is_match(&formatted_string_to_text(&lines[bracketed - 1].text)) {
+        bracketed -= 1;
+    }
+    for line in &lines[bracketed..at] {
+        if let Some(c) = BRACKETED_RE.captures(&formatted_string_to_text(&line.text)) {
+            add(&mut options, &c[1], &c[2], None);
+        }
+    }
     // or on the prompt line itself: the faded altar's "(a) Trog, (b) Okawaru or (c) Yredelemnul"
     listed(&mut options, &mut add, &lines[at].text);
+    for c in PAREN_KEY_RE.captures_iter(&formatted_string_to_text(&lines[at].text)) {
+        add(&mut options, &c[1], &c[2], None);
+    }
     if TRAVEL_PROMPT_RE.is_match(&text) {
         add(&mut options, "<", "Up the stairs", None);
         add(&mut options, ">", "Down the stairs", None);
@@ -579,7 +624,8 @@ fn listed_prompt(lines: &[GameMessage]) -> Option<ParsedPrompt> {
     if options.is_empty() {
         return None;
     }
-    Some(ParsedPrompt { text, options, yesno: false, cancel: true, ..Default::default() })
+    let cancel = !NO_CANCEL_RE.is_match(&text);
+    Some(ParsedPrompt { text, options, yesno: false, cancel, ..Default::default() })
 }
 
 /// Every inventory letter in slot order (invent.h `index_to_letter`): a-z, then A-Z.

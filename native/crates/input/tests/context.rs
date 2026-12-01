@@ -365,6 +365,63 @@ fn a_listed_prompt_reads_k_dash_label_choices_and_the_travel_prompts_stairs() {
 }
 
 #[test]
+fn gozags_petition_and_merchants_take_the_offers_listed_before_the_prompt_with_no_cancel() {
+    let st = prompt_state(
+        &[
+            ("  [a] - 400 gold - heal wounds, haste", 0),
+            ("  [b] - 287 gold - might", 0),
+            ("  [c] - 512 gold - brilliance, magic, berserk rage", 0),
+            ("Purchase which effect?", Msgch::PROMPT),
+        ],
+        MouseMode::PROMPT,
+    );
+    let p = derive_context(&st, &Scene::default(), 0, Layer::Micro).prompt.unwrap();
+    assert_eq!(p.text, "Purchase which effect?");
+    assert!(!p.cancel);
+    assert_eq!(
+        hotkeys(&p),
+        vec![
+            ("a".into(), "400 gold - heal wounds, haste".into()),
+            ("b".into(), "287 gold - might".into()),
+            ("c".into(), "512 gold - brilliance, magic, berserk rage".into())
+        ]
+    );
+    let t = binding_table(&Context { mode: Mode::Prompt, prompt: Some(p), ..Default::default() });
+    assert_eq!(t.get(Button::B), None);
+    let st = prompt_state(
+        &[("  [a]   973 gold - Cranius' Magic Scroll Boutique", 0), ("  [b]  1203 gold - Bob's Armour Shop", 0), ("Fund which merchant?", Msgch::PROMPT)],
+        MouseMode::PROMPT,
+    );
+    let p = derive_context(&st, &Scene::default(), 0, Layer::Micro).prompt.unwrap();
+    assert!(!p.cancel);
+    assert_eq!(hotkeys(&p), vec![("a".into(), "973 gold - Cranius' Magic Scroll Boutique".into()), ("b".into(), "1203 gold - Bob's Armour Shop".into())]);
+}
+
+#[test]
+fn draw_three_lists_its_cards_and_the_ancestors_gender_its_three_words() {
+    let st = prompt_state(
+        &[
+            ("You draw... (choose one card, ? for their descriptions)", 0),
+            ("a - Velocity", Msgch::PROMPT),
+            ("b - Elixir", Msgch::PROMPT),
+            ("c - Storm", Msgch::PROMPT),
+        ],
+        MouseMode::PROMPT,
+    );
+    let p = derive_context(&st, &Scene::default(), 0, Layer::Micro).prompt.unwrap();
+    assert_eq!(p.text, "You draw... (choose one card, ? for their descriptions)");
+    assert!(!p.cancel);
+    assert_eq!(
+        hotkeys(&p),
+        vec![("a".into(), "Velocity".into()), ("b".into(), "Elixir".into()), ("c".into(), "Storm".into()), ("?".into(), "Descriptions".into())]
+    );
+    let st = prompt_state(&[("Was Ancestor a) male, b) female, or c) neither? (Currently neither.)", Msgch::PROMPT)], MouseMode::PROMPT);
+    let p = derive_context(&st, &Scene::default(), 0, Layer::Micro).prompt.unwrap();
+    assert!(p.cancel);
+    assert_eq!(hotkeys(&p), vec![("a".into(), "Male".into()), ("b".into(), "Female".into()), ("c".into(), "Neither".into())]);
+}
+
+#[test]
 fn the_letter_picker_names_what_each_letter_holds() {
     let mut st = prompt_state(&[], MouseMode::PROMPT);
     reduce(&mut st, &json!({ "msg": "player", "inv": { "0": { "base_type": 0, "quantity": 1, "name": "a +0 dagger" } } }));
