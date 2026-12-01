@@ -92,6 +92,8 @@ struct Gamedata {
     version: String,
     files: HashMap<String, Vec<u8>>,
     requests: Vec<(String, crate::platform::http::Request)>,
+    /// The `@2x` atlases asked for too: a build without them is no error.
+    optional: Vec<(String, crate::platform::http::Request)>,
     error: Option<String>,
 }
 
@@ -196,7 +198,7 @@ pub(super) fn gamedata_ready(version: &str, wake: Wake) -> bool {
     let url = BASE.with(|b| format!("{}gamedata/{version}/", b.borrow()));
     GAMEDATA.with(|g| {
         let mut g = g.borrow_mut();
-        if g.version == version && g.error.is_none() && g.requests.is_empty() && !g.files.is_empty() {
+        if g.version == version && g.error.is_none() && g.requests.is_empty() && g.optional.is_empty() && !g.files.is_empty() {
             return true;
         }
         *g = Gamedata { version: version.to_string(), ..Default::default() };
@@ -204,6 +206,11 @@ pub(super) fn gamedata_ready(version: &str, wake: Wake) -> bool {
             let wake = wake.clone();
             let request = crate::platform::http::get(&format!("{url}{f}"), move || wake());
             g.requests.push((f, request));
+        }
+        for f in isorun_gamedata::fine_atlas_files() {
+            let wake = wake.clone();
+            let request = crate::platform::http::get(&format!("{url}{f}"), move || wake());
+            g.optional.push((f, request));
         }
         false
     })
@@ -228,10 +235,22 @@ pub(super) fn gamedata_status() -> Option<Result<String, String>> {
                 None => i += 1,
             }
         }
+        let mut i = 0;
+        while i < g.optional.len() {
+            match g.optional[i].1.take() {
+                Some(result) => {
+                    let (name, _) = g.optional.swap_remove(i);
+                    if let Ok(bytes) = result {
+                        g.files.insert(name, bytes);
+                    }
+                }
+                None => i += 1,
+            }
+        }
         if let Some(e) = &g.error {
             return Some(Err(e.clone()));
         }
-        g.requests.is_empty().then(|| Ok(g.version.clone()))
+        (g.requests.is_empty() && g.optional.is_empty()).then(|| Ok(g.version.clone()))
     })
 }
 

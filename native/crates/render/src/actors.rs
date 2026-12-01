@@ -117,7 +117,7 @@ pub(crate) fn sprite_key(b: &Billboard) -> u64 {
 
 pub(crate) struct SpriteVisual {
     key: u64,
-    pages_id: usize,
+    pages_id: u64,
     meshes: Vec<(u32, Arc<GpuMesh>)>,
     glows: bool,
     motion: f32,
@@ -187,7 +187,7 @@ impl SpriteVisual {
         }
         let mut meshes: Vec<(u32, Arc<GpuMesh>)> = batches.into_iter().map(|(p, b)| (p, Arc::new(GpuMesh::from_batch(&env.gpu.device, &b)))).collect();
         meshes.sort_by_key(|m| m.0);
-        SpriteVisual { key, pages_id: env.pages as *const Pages as usize, meshes, glows, motion, phase, effects, tint: [1.0; 3], opacity: 1.0 }
+        SpriteVisual { key, pages_id: env.pages.generation, meshes, glows, motion, phase, effects, tint: [1.0; 3], opacity: 1.0 }
     }
 
     fn set_flash(&mut self, amount: f32, tint: [f32; 3]) {
@@ -478,7 +478,7 @@ impl ActorLayer {
 
     pub fn sync(&mut self, scene: &Scene, now: f64, env: &mut ActorEnv) {
         let mut seen = Vec::new();
-        let pages_id = env.pages as *const Pages as usize;
+        let pages_id = env.pages.generation;
         for b in &scene.billboards {
             let Some(id) = actor_id(b) else { continue };
             if !is_shown(b, scene) {

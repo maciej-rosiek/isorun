@@ -50,6 +50,17 @@ pub fn gamedata_files() -> Vec<String> {
     script_files().into_iter().map(String::from).chain(ATLASES.iter().map(|a| format!("{a}.png"))).collect()
 }
 
+/// The optional atlases redrawn twice as fine, `<atlas>@2x.png`, that an offline engine may carry
+/// beside its own (same layout, every coordinate doubled).
+pub fn fine_atlas_files() -> Vec<String> {
+    ATLASES.iter().map(|a| fine_atlas_file(a)).collect()
+}
+
+/// [`fine_atlas_files`]'s file for one atlas.
+pub fn fine_atlas_file(atlas: &str) -> String {
+    format!("{atlas}@2x.png")
+}
+
 /// The directory one version's gamedata is published under: `<base>/gamedata/<version>`.
 pub fn gamedata_root(base: &str, version: &str) -> String {
     format!("{}/gamedata/{version}", base.strip_suffix('/').unwrap_or(base))

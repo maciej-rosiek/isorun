@@ -71,8 +71,8 @@ fn label_bytes(l: &TileLabel) -> [u8; 10] {
 }
 
 /// The header: w, h (u32 each), framed, upscale, has label, the label (10), radius, levels, lift
-/// (f32 each); then the pixels.
-const JOB_HEADER: usize = 8 + 3 + 10 + 12;
+/// (f32 each), detail; then the pixels.
+const JOB_HEADER: usize = 8 + 3 + 10 + 12 + 1;
 
 pub fn encode_job(job: &TileJob) -> Vec<u8> {
     let mut out = Vec::with_capacity(JOB_HEADER + job.pixels.len());
@@ -85,6 +85,7 @@ pub fn encode_job(job: &TileJob) -> Vec<u8> {
     for f in [job.paint.radius, job.paint.levels, job.paint.lift] {
         out.extend_from_slice(&f.to_le_bytes());
     }
+    out.push(job.detail as u8);
     out.extend_from_slice(&job.pixels);
     out
 }
@@ -96,12 +97,14 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 pub fn decode_job(b: &[u8]) -> Option<TileJob> {
     let (w, h) = (u32_at(b, 0)?, u32_at(b, 4)?);
     let f = |at: usize| u32_at(b, at).map(f32::from_bits);
+    let detail = u32::from(*b.get(JOB_HEADER - 1)?).max(1);
     let pixels = b.get(JOB_HEADER..)?.to_vec();
-    if pixels.len() != (w * h * 4) as usize {
+    if pixels.len() != (w * h * detail * detail * 4) as usize {
         return None;
     }
     let label = (b[10] == 1).then(|| crate::labels::decode_label(&b[11..21]));
-    Some(TileJob { pixels, w, h, framed: b[8] == 1, paint: PaintSettings { radius: f(21)?, levels: f(25)?, lift: f(29)?, upscale: upscale_of(b[9]) }, label })
+    let paint = PaintSettings { radius: f(21)?, levels: f(25)?, lift: f(29)?, upscale: upscale_of(b[9]) };
+    Some(TileJob { pixels, w, h, framed: b[8] == 1, paint, label, detail })
 }
 
 pub fn encode_tile(t: &EnhancedTile) -> Vec<u8> {
@@ -128,6 +131,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_finer_job_grows_to_the_same_size_and_goes_through_bytes() {
+        let pixels: Vec<u8> = (0..16 * 16 * 4).map(|i| if i % 4 == 3 { 255 } else { (i * 5 % 256) as u8 }).collect();
+        let paint = PaintSettings { radius: 0.0, levels: 0.0, lift: 1.0, upscale: Upscale::Scale2x };
+        let fine = TileJob { pixels, w: 8, h: 8, framed: false, paint, label: None, detail: 2 };
+        let coarse = TileJob { pixels: vec![255; 8 * 8 * 4], detail: 1, ..fine.clone() };
+        let (fine_tile, coarse_tile) = (enhance_tile(&fine), enhance_tile(&coarse));
+        assert_eq!((fine_tile.w, fine_tile.h), (coarse_tile.w, coarse_tile.h));
+        let back = decode_job(&encode_job(&fine)).unwrap();
+        assert_eq!((back.detail, back.pixels.len()), (2, fine.pixels.len()));
+    }
+
+    #[test]
     fn a_job_and_its_tile_go_through_bytes() {
         let pixels: Vec<u8> = (0..8 * 8 * 4).map(|i| (i * 7 % 256) as u8).collect();
         let job = TileJob {
@@ -137,6 +152,7 @@ mod tests {
             framed: true,
             paint: PaintSettings { radius: 1.5, levels: 6.0, lift: 0.25, upscale: Upscale::Xbr },
             label: Some(crate::labels::UNLABELLED),
+            detail: 1,
         };
         let back = decode_job(&encode_job(&job)).unwrap();
         assert_eq!(back.pixels, job.pixels);

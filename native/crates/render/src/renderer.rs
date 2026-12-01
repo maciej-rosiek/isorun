@@ -159,6 +159,8 @@ pub struct IsoRenderer {
     cam: Camera,
     view: IsoView,
     lights: IsoLights,
+    /// Whether tiles are drawn from the redrawn (`@2x`) atlases where the gamedata has them.
+    fine_sprites: bool,
     quality: IsoQuality,
     detail: SurfaceDetail,
     aim: Option<IsoAim>,
@@ -328,6 +330,7 @@ impl IsoRenderer {
         let mut r = IsoRenderer {
             gpu,
             pages: None,
+            fine_sprites: true,
             mipmapper,
             post,
             memory,
@@ -477,6 +480,18 @@ impl IsoRenderer {
     pub fn set_lights(&mut self, lights: IsoLights) {
         self.lights = lights;
         self.apply_lights();
+    }
+
+    pub fn fine_sprites(&self) -> bool {
+        self.fine_sprites
+    }
+
+    /// Draw the tiles from the redrawn atlases or from the server's own; the pages are made again.
+    pub fn set_fine_sprites(&mut self, on: bool) {
+        if self.fine_sprites != on {
+            self.fine_sprites = on;
+            self.rebuild_pages();
+        }
     }
 
     pub fn set_quality(&mut self, quality: IsoQuality) {
@@ -686,7 +701,7 @@ impl IsoRenderer {
         if self.tiles.is_none() {
             return;
         }
-        self.pages = Some(Pages::new(self.lights.paint, self.gpu.max_texture));
+        self.pages = Some(Pages::new(self.lights.paint, self.gpu.max_texture, self.fine_sprites));
         self.invalidate();
     }
 

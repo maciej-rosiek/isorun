@@ -48,10 +48,23 @@ pub struct AtlasImage {
     pub rgba: Vec<u8>,
 }
 
+/// An atlas redrawn `detail` times finer (an `@2x` sheet beside the server's): the same layout
+/// with every coordinate multiplied by `detail`.
+#[derive(Clone, Debug)]
+pub struct FineAtlas {
+    pub detail: u32,
+    pub image: Arc<AtlasImage>,
+}
+
 /// What the renderer needs from a tile provider: where a tile is, and the atlas's pixels.
 pub trait TileSource: Send + Sync {
     fn tile(&self, id: TileId) -> Option<TileRect>;
     fn atlas(&self, name: &str) -> Option<Arc<AtlasImage>>;
+    /// The atlas redrawn finer, when there is one; the tiles are then drawn from it, while their
+    /// labels and colours still come from [`TileSource::atlas`].
+    fn fine_atlas(&self, _name: &str) -> Option<FineAtlas> {
+        None
+    }
 }
 
 /// Seconds on a monotonic clock, for timing work within a frame.

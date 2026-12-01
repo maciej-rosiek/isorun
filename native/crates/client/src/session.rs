@@ -319,6 +319,12 @@ impl Session {
                     }
                 }
             }
+            for f in isorun_gamedata::fine_atlas_files() {
+                if let Ok(bytes) = crate::engine::gamedata_file(&version, &f) {
+                    load.files.insert(f, bytes);
+                }
+            }
+            load.total = load.files.len();
         } else {
             let root = isorun_gamedata::gamedata_root(&base, &version);
             for f in &files {

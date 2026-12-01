@@ -3,7 +3,7 @@
 //! threads where there are threads; a tile shows once its pixels are back. A page is 4096 texels
 //! square (1024 source texels at four times), so every GPU's texture limit holds.
 
-use crate::enhance::{enhance_tile, label_for, EnhancedPage, EnhancedTile, PageSlot, TileJob, PAGE_TEXELS};
+use crate::enhance::{enhance_tile, label_for, takes_detail, EnhancedPage, EnhancedTile, PageSlot, TileJob, PAGE_TEXELS};
 use crate::labels::TileLabel;
 use crate::lights::{linear, PaintSettings, Upscale};
 use crate::mipmap::Mipmapper;
@@ -125,14 +125,20 @@ pub struct Pages {
     placed: HashMap<RectKey, Option<Placed>>,
     averages: HashMap<RectKey, [f32; 3]>,
     enhancer: Enhancer,
+    /// Whether tiles come from the redrawn atlases where there are any.
+    fine: bool,
     /// Whether a tile that gives light was placed: the screen then blooms the light it gives.
     pub glowing: bool,
     /// Bumps whenever tiles land on a page.
     pub revision: u64,
+    /// Which set of pages this is: what was placed on an earlier one is gone.
+    pub generation: u64,
 }
 
+static PAGES_MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl Pages {
-    pub fn new(paint: PaintSettings, max_texture: u32) -> Self {
+    pub fn new(paint: PaintSettings, max_texture: u32, fine: bool) -> Self {
         let scale = crate::enhance::upscale_factor(paint.upscale);
         let page_texels = PAGE_TEXELS.min(max_texture / scale);
         Pages {
@@ -142,8 +148,10 @@ impl Pages {
             placed: HashMap::new(),
             averages: HashMap::new(),
             enhancer: Enhancer::new(),
+            fine,
             glowing: false,
             revision: 0,
+            generation: PAGES_MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
         }
     }
 
@@ -213,7 +221,13 @@ impl Pages {
         if label.is_some_and(|l| l.glow > 0) {
             self.glowing = true;
         }
-        self.enhancer.enhance(page, slot, TileJob { pixels, w: rect.w, h: rect.h, framed, paint: self.paint, label });
+        let fine = tiles
+            .fine_atlas(&rect.atlas)
+            .filter(|_| self.fine)
+            .filter(|f| takes_detail(self.paint.upscale, f.detail))
+            .and_then(|f| Some((crop_fine(&f.image, rect, f.detail)?, f.detail)));
+        let (pixels, detail) = fine.unwrap_or((pixels, 1));
+        self.enhancer.enhance(page, slot, TileJob { pixels, w: rect.w, h: rect.h, framed, paint: self.paint, label, detail });
         Some(Placed { page, sx: slot.sx as f32, sy: slot.sy as f32, label })
     }
 
@@ -332,6 +346,20 @@ fn crop(atlas: &AtlasImage, r: &TileRect) -> Vec<u8> {
         out.extend_from_slice(&atlas.rgba[start..start + (r.w * 4) as usize]);
     }
     out
+}
+
+/// A tile's pixels from an atlas drawn `detail` times finer, or none when the atlas is too small.
+fn crop_fine(atlas: &AtlasImage, r: &TileRect, detail: u32) -> Option<Vec<u8>> {
+    let (sx, sy, w, h) = (r.sx * detail, r.sy * detail, r.w * detail, r.h * detail);
+    if sx + w > atlas.width || sy + h > atlas.height {
+        return None;
+    }
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in sy..sy + h {
+        let start = ((y * atlas.width + sx) * 4) as usize;
+        out.extend_from_slice(&atlas.rgba[start..start + (w * 4) as usize]);
+    }
+    Some(out)
 }
 
 fn measure(atlas: &AtlasImage, r: &TileRect) -> [f32; 3] {

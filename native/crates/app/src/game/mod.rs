@@ -638,6 +638,7 @@ impl GameScreen {
             self.draw_find(&ctx, now);
             self.draw_client(&ctx);
             self.draw_touch(ui, now);
+            self.draw_sprite_switch(ui);
         }
         if let Some(text) = &self.loading {
             // the veil over the screen while the tiles load; behind crawl's overlays when one is up
@@ -799,6 +800,11 @@ impl GameScreen {
                     continue;
                 }
                 match k {
+                    // F9 swaps the redrawn sprites for crawl's own and back, to compare them
+                    KeyInput::Down { key, repeat: false } if key.key == "F9" && key.plain() => {
+                        let renderer = &mut self.parts.view.renderer;
+                        renderer.set_fine_sprites(!renderer.fine_sprites());
+                    }
                     KeyInput::Down { key, repeat } => {
                         // Backspace in the palette's filter, which the router does not pass on
                         if key.key == "Backspace" {
@@ -1804,6 +1810,31 @@ impl GameScreen {
     }
 
     /// The touch bar: the pad's bindings as buttons, on a touch screen, in every mode but command mode.
+    /// The button in the top-left corner that swaps the redrawn sprites for crawl's own and back
+    /// (F9 too), shown when the gamedata came with redrawn atlases.
+    fn draw_sprite_switch(&mut self, ui: &mut egui::Ui) {
+        let redrawn = self.session.gamedata.as_ref().is_some_and(|g| !g.fine.is_empty());
+        if !redrawn || self.parts.menus.is_open() || self.parts.find.open() {
+            return;
+        }
+        let screen = isorun_ui::safe::rect(ui.ctx());
+        // beside the touch corner buttons (draw_touch) on a touch screen
+        let left = screen.left() + if self.touch { 8.0 + 48.0 * 2.0 } else { 8.0 };
+        let rect = egui::Rect::from_min_size(egui::pos2(left, screen.top() + 8.0), egui::vec2(168.0, 32.0));
+        let on = self.parts.view.renderer.fine_sprites();
+        let label = if on { "Redrawn sprites" } else { "Original sprites" };
+        let ctx = ui.ctx().clone();
+        let resp = egui::Area::new(egui::Id::new("isorun-sprite-switch")).order(egui::Order::Middle).fixed_pos(rect.min).show(&ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(rect.size(), egui::Sense::hover());
+            isorun_ui::widgets::button(ui, rect, egui::Id::new("isorun-sprite-switch-button"), label, isorun_ui::widgets::ButtonLook::Plain)
+                .on_hover_text("Swap the redrawn sprites for crawl's own (F9)")
+        });
+        if resp.inner.clicked() {
+            let renderer = &mut self.parts.view.renderer;
+            renderer.set_fine_sprites(!renderer.fine_sprites());
+        }
+    }
+
     fn draw_touch(&mut self, ui: &mut egui::Ui, now: f64) {
         if !self.touch {
             return;

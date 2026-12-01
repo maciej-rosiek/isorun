@@ -159,15 +159,32 @@ pub fn upscale_factor(how: Upscale) -> u32 {
 
 /// A tile's pixels grown `upscale_factor` times in the chosen way.
 pub fn upscale(rgba: &[u8], w: u32, h: u32, how: Upscale) -> Vec<u8> {
-    let data = to_words(rgba);
-    let (w, h) = (w as usize, h as usize);
-    let out = match how {
-        Upscale::Pixel => nearest_scale(&data, w, h, ENHANCE_SCALE as usize),
-        Upscale::ScaleFx => scalefx(&data, w, h),
-        Upscale::Xbr => xbr2x(&xbr2x(&data, w, h), w * 2, h * 2),
-        Upscale::Scale2x => scale2x(&scale2x(&data, w, h), w * 2, h * 2),
-    };
-    to_bytes(&out)
+    upscale_by(rgba, w, h, how, upscale_factor(how))
+}
+
+/// Whether a way of upscaling can grow pixels drawn `detail` times finer to its full factor: the
+/// doubling ones (Scale2x, xBR) and nearest neighbour can, ScaleFx's three times cannot.
+pub fn takes_detail(how: Upscale, detail: u32) -> bool {
+    detail == 1 || (how != Upscale::ScaleFx && ENHANCE_SCALE % detail == 0)
+}
+
+/// Pixels grown `factor` times: nearest neighbour by any factor, Scale2x and xBR by doublings,
+/// ScaleFx by its own three times.
+fn upscale_by(rgba: &[u8], w: u32, h: u32, how: Upscale, factor: u32) -> Vec<u8> {
+    let mut data = to_words(rgba);
+    let (mut w, mut h) = (w as usize, h as usize);
+    match how {
+        Upscale::Pixel => data = nearest_scale(&data, w, h, factor as usize),
+        Upscale::ScaleFx => data = scalefx(&data, w, h),
+        Upscale::Xbr | Upscale::Scale2x => {
+            let mut grown = 1;
+            while grown < factor {
+                data = if how == Upscale::Xbr { xbr2x(&data, w, h) } else { scale2x(&data, w, h) };
+                (w, h, grown) = (w * 2, h * 2, grown * 2);
+            }
+        }
+    }
+    to_bytes(&data)
 }
 
 /// Distance in pixels to the nearest transparent pixel, capped at `cap` (two-pass chamfer).
@@ -490,6 +507,9 @@ pub struct TileJob {
     pub framed: bool,
     pub paint: PaintSettings,
     pub label: Option<TileLabel>,
+    /// How many times finer than the atlas's cell the pixels are drawn (a redrawn `@2x` atlas
+    /// gives 2): `pixels` is `w * detail` by `h * detail`, and grown the rest of the way.
+    pub detail: u32,
 }
 
 /// A tile's upscaled colour, its normal map and its surface data, `w` by `h`.
@@ -505,12 +525,14 @@ pub struct EnhancedTile {
 /// Upscale a tile, paint it, and make its normal map and surface data.
 pub fn enhance_tile(job: &TileJob) -> EnhancedTile {
     let scale = upscale_factor(job.paint.upscale);
+    let detail = job.detail.max(1);
     let sprite = job.framed || job.pixels.chunks_exact(4).any(|p| p[3] < 128);
     let mut source = job.pixels.clone();
+    let (source_w, source_h) = (job.w * detail, job.h * detail);
     if sprite {
-        drop_painted_shadow(&mut source, job.w as usize, job.h as usize);
+        drop_painted_shadow(&mut source, source_w as usize, source_h as usize);
     }
-    let mut colour = upscale(&source, job.w, job.h, job.paint.upscale);
+    let mut colour = upscale_by(&source, source_w, source_h, job.paint.upscale, scale / detail);
     let (w, h) = ((job.w * scale) as usize, (job.h * scale) as usize);
     if sprite {
         trim_outline(&mut colour, w, h);

@@ -52,7 +52,7 @@ pub struct TileFeatures {
     meshes: Vec<(u32, Arc<GpuMesh>)>,
     leaf: Option<Arc<GpuMesh>>,
     built_key: u64,
-    built_pages: usize,
+    built_pages: u64,
     pub glowing: bool,
     doors_changed: Vec<(i32, i32, bool)>,
 }
@@ -103,7 +103,7 @@ impl TileFeatures {
             someone.hash(&mut h);
         }
         let key = h.finish();
-        let pages_id = pages as *const Pages as usize;
+        let pages_id = pages.generation;
         if key == self.built_key && pages_id == self.built_pages {
             return false;
         }
