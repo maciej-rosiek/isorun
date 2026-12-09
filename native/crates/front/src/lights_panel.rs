@@ -164,7 +164,7 @@ pub fn sections() -> Vec<Section> {
             "Outlines",
             vec![
                 toggle!(|l| l.outline.enabled),
-                num!("Thickness", 0.5, 4.0, 0.25, |l| l.outline.thickness),
+                num!("Thickness", 0.5, 4.0, 0.05, |l| l.outline.thickness),
                 num!("Strength", 0.0, 1.0, 0.05, |l| l.outline.strength),
                 colour!("Colour", |l| l.outline.colour),
             ],
