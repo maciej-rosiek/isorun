@@ -13,7 +13,7 @@ name: Publish the desktop's offline engines
 on:
   push:
     branches: [main]
-    paths: ['engine/native.sh', 'engine/patches/**', 'engine/wasm/**', 'engine/recipe.mjs', 'engine/build.sh', 'engine/pack-native.mjs', '.github/workflows/isorun-engine-native.yml']
+    paths: ['engine/native.sh', 'engine/patches/**', 'engine/hd/**', 'engine/wasm/**', 'engine/recipe.mjs', 'engine/build.sh', 'engine/pack-native.mjs', '.github/workflows/isorun-engine-native.yml']
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
@@ -88,9 +88,9 @@ jobs:
         run: |
           sudo apt-get update -q
           if [ "$TARGET" = windows-x64 ]; then
-            sudo apt-get install -yq -o Acquire::Retries=5 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libpng-dev zlib1g-dev pkg-config python3-yaml
+            sudo apt-get install -yq -o Acquire::Retries=5 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libpng-dev zlib1g-dev pkg-config python3-yaml python3-numpy python3-pil python3-scipy
           else
-            sudo apt-get install -yq -o Acquire::Retries=5 libpng-dev zlib1g-dev libsqlite3-dev libncursesw5-dev libasound2-dev libudev-dev pkg-config python3-yaml
+            sudo apt-get install -yq -o Acquire::Retries=5 libpng-dev zlib1g-dev libsqlite3-dev libncursesw5-dev libasound2-dev libudev-dev pkg-config python3-yaml python3-numpy python3-pil python3-scipy
           fi
       - name: Engine
         if: steps.build.outputs.skip != 'true'

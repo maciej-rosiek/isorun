@@ -11,3 +11,11 @@ changes; `wasm/` holds the files built in beside them. Both are derived from
 DCSS and stay under its license, GPLv2 or (at your option) any later
 version. They were first adapted from an existing WebAssembly port of DCSS;
 `ATTRIBUTION.md` credits it.
+
+## Redrawn tiles
+
+`hd/tiles/` holds every DCSS tile redrawn at twice the detail, by its path under crawl's
+`rltiles/`. `build.sh` and `native.sh` pack them into `<atlas>@2x.png` beside the version's
+atlases (`hd/pack.py`, which needs python3 with numpy, Pillow and scipy; without them the
+engine is built with crawl's tiles alone), and the client draws from those where it finds
+them. They are derived from DCSS's tiles, CC0 like them.

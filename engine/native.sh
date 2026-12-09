@@ -167,6 +167,8 @@ cp -R dat "$out/dat"
 cp -R ../docs "$out/docs"
 cp -R ../settings "$out/settings"
 cp -R webserver/game_data/static "$out/gamedata/$commit"
+# the redrawn tiles, twice as fine (engine/hd)
+python3 "$ENGINE/hd/pack.py" rltiles "$out/gamedata/$commit" || echo "no hd tiles: engine/hd/pack.py needs python3 with numpy, Pillow and scipy" >&2
 # the tiles are the client's (gamedata), as the wasm build leaves them out;
 # the sources of the generated data are not read at run time
 rm -rf "$out/dat/tiles"

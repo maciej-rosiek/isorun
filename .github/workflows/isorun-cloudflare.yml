@@ -72,7 +72,7 @@ jobs:
         if: steps.cache.outputs.cache-matched-key == ''
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq libpng-dev zlib1g-dev pkg-config python3-yaml
+          sudo apt-get install -yq libpng-dev zlib1g-dev pkg-config python3-yaml python3-numpy python3-pil python3-scipy
           git clone --quiet --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install "$(cat engine/emsdk-version)"
           "$RUNNER_TEMP/emsdk/emsdk" activate "$(cat engine/emsdk-version)"

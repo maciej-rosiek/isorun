@@ -114,6 +114,8 @@ build() {
         rm -rf "$ENGINE/dist/gamedata/$commit"
         mkdir -p "$ENGINE/dist/gamedata"
         cp -R webserver/game_data/static "$ENGINE/dist/gamedata/$commit"
+        # the redrawn tiles, twice as fine (engine/hd)
+        python3 "$ENGINE/hd/pack.py" rltiles "$ENGINE/dist/gamedata/$commit" || echo "no hd tiles: engine/hd/pack.py needs python3 with numpy, Pillow and scipy" >&2
         version=$(git describe --tags --long "$commit" 2>/dev/null || echo "$commit")
         old=$(sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p' "$ENGINE/dist/$slug/engine.json" 2>/dev/null || true)
         oldbuild=$(sed -n 's/.*"build":"\([0-9a-f-]*\)".*/\1/p' "$ENGINE/dist/$slug/engine.json" 2>/dev/null || true)

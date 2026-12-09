@@ -11,7 +11,7 @@ name: Build the Isorun app
 on:
   push:
     branches: [main]
-    paths: ['native/**', 'engine/native.sh', 'engine/patches/**', 'engine/wasm/**', 'ABOUT.md', 'CHANGELOG.md', 'STEAM.md', '.github/workflows/isorun-desktop.yml']
+    paths: ['native/**', 'engine/native.sh', 'engine/patches/**', 'engine/hd/**', 'engine/wasm/**', 'ABOUT.md', 'CHANGELOG.md', 'STEAM.md', '.github/workflows/isorun-desktop.yml']
   release:
     types: [published]
   workflow_dispatch:
@@ -69,7 +69,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq libpng-dev zlib1g-dev libsqlite3-dev libncursesw5-dev libasound2-dev libudev-dev pkg-config python3-yaml zsync
+          sudo apt-get install -yq libpng-dev zlib1g-dev libsqlite3-dev libncursesw5-dev libasound2-dev libudev-dev pkg-config python3-yaml python3-numpy python3-pil python3-scipy zsync
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -100,7 +100,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libpng-dev zlib1g-dev pkg-config python3-yaml zip
+          sudo apt-get install -yq g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libpng-dev zlib1g-dev pkg-config python3-yaml python3-numpy python3-pil python3-scipy zip
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-gnu

@@ -51,7 +51,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq libpng-dev zlib1g-dev pkg-config python3-yaml
+          sudo apt-get install -yq libpng-dev zlib1g-dev pkg-config python3-yaml python3-numpy python3-pil python3-scipy
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android

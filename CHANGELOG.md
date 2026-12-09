@@ -2,8 +2,9 @@
 
 Notable changes to Isorun, newest first.
 
-## 0.1.6 — 2026-10-22
+## 0.1.7 — 2026-12-09
 
+- The sprites are redrawn at twice the detail, every monster, item, wall and floor, in offline games (stable and trunk): F9 or the button in the top-left corner swaps them for crawl's own to compare.
 - Morgues: every account (Accounts › morgues) lists the games it has finished, on a server or on this device, with the score, the character, how and where it ended; sort them by date or by score for your high scores, and open any morgue to read it, its columns lined up. An offline game's morgue reads from the end screen too.
 - X and Y open on Spells and Gear again once you move, and where you left them while you stand still.
 - While you aim Airstrike, the open cells round the target show green instead of vanishing.
@@ -54,6 +55,9 @@ Notable changes to Isorun, newest first.
 - The torches are crawl's own: the torch walls some vaults have light their rooms with a warm light, and a wall by a torch, or by several, no longer glares white. The torches Isorun added to the walls, and the sparks around them, are gone.
 - The parts of a level above or left of where you came in are no longer drawn as if in sight with no torch light: what you only remember is darker there too, and the torch walls light them.
 - Good items on the floor stand in a slim column of light with a soft glow around them: orange for a random artefact (legendary), gold for a named artefact (unique); a dropped one chimes when it lands.
+
+## 0.1.6 — 2026-10-22
+
 - Find (Ctrl-F, the dock's Find) is a screen to browse: everything you have seen, on every level, in categories (weapons, armour, potions, scrolls, wands, jewellery, stairs, altars, shops, portals and more) with counts, your level first and new things on top; a tap travels there, a long press shows the details, and the search box still asks crawl.
 - Offline games no longer freeze the app (and Android no longer says it is not responding) when you tap or press keys faster than crawl answers, as in a fight at low health; your keys wait for crawl instead of the screen.
 - On a phone crawl's text prompts (Find with Ctrl-F, inscribe, naming, a menu's filter) bring up the phone's keyboard, in the app and in the browser; the field stands at the top where the keyboard cannot cover it, with Cancel and OK buttons, and a tap on it brings the keyboard back.

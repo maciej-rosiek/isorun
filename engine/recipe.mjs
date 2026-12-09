@@ -1,5 +1,5 @@
 // The recipe a build was made with: a hash of everything in engine/ that goes
-// into the binary (the patches, wasm/, build.sh), by content, so a working
+// into the binary (the patches, wasm/, build.sh) or beside it (hd/, the redrawn tiles), by content, so a working
 // tree and its commit hash alike. engine.json records it (pointer.mjs), and a
 // channel whose recipe changed is built again even when crawl has not moved
 // (the Cloudflare workflow keys its cached build by it and crawl's commit).
@@ -20,7 +20,7 @@ function walk(path) {
 
 export function recipe() {
   const hash = createHash('sha256')
-  const files = [...walk(join(ENGINE, 'patches')), ...walk(join(ENGINE, 'wasm')), join(ENGINE, 'build.sh')]
+  const files = [...walk(join(ENGINE, 'patches')), ...walk(join(ENGINE, 'wasm')), ...walk(join(ENGINE, 'hd')), join(ENGINE, 'build.sh')]
   for (const f of files.map((f) => relative(ENGINE, f).split('\\').join('/')).sort()) {
     hash.update(`${f}\0`).update(readFileSync(join(ENGINE, f))).update('\0')
   }
