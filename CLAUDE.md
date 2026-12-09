@@ -31,7 +31,11 @@ separate branch.) Other agents often share this checkout: commit your own paths 
 - `native/desktop/`, `native/android/`, `native/web/`: the three packagings (READMEs there).
 - `engine/`: crawl itself, upstream plus `patches/`: `native.sh` builds it natively (the desktop,
   Windows by mingw, Android by the NDK), `build.sh` for WebAssembly (the web build's offline
-  games). `engine/.work` (the crawl trees) and `engine/dist` are ignored.
+  games). `engine/.work` (the crawl trees) and `engine/dist` are ignored. `engine/hd/tiles` is
+  every tile redrawn at twice the detail (by its `rltiles` path), which both builds pack into each
+  version's `<atlas>@2x.png` (`hd/pack.py`, python3 with numpy, Pillow and scipy); to change a
+  sprite, replace its PNG there. The app draws from them where the gamedata has them (F9 or the
+  top-left button swaps them for crawl's own).
 - `worker/`: the hosted page's Cloudflare Worker (`wrangler.jsonc` at the root).
 - `tools/`: `build/brand.mjs` (the icons, favicon, Steam art and `assets/logo.svg` from the orb),
   `build/pack-room.mjs` and `rltiles.mjs` (packs a `.des` file's tiles into an atlas),
@@ -132,6 +136,11 @@ then checks the live page. The Worker serves:
 - the build at `/` (its `_headers` keep `/pkg-*` for good); a page load of any path that is no
   file, the web build's old `/native/` among them, goes home (301). The Rust app does not route on
   the path.
+- `/hd/`: the redrawn tiles for games online (`engine/hd/online.py`, run by the deploy over the
+  engines' `@2x` atlases): `pack.json` and, under its id, every cell's redraw by a hash of its
+  pixels, from which `client::redrawn` makes a server's `@2x` atlases on the device. A file name
+  with `@` under `/engine/` is asked for as `%40` (Cloudflare's assets redirect an `@` to a path
+  without `/engine/`).
 - `/gamedata-proxy/<host>/gamedata/<version>/<file>` and `/morgue-proxy/<host>/<path>.txt|.where`
   (`worker/gamedata-proxy.ts`): servers send no CORS headers, so the web build fetches a server's
   gamedata and morgues through these (`client::servers`); the desktop and Android apps go direct.
