@@ -177,6 +177,20 @@ jobs:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - name: Web build
         run: native/web/build.sh native/web/dist
+      # the redrawn tiles for games online (engine/hd/online.py), from the engines' @2x atlases
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          path: engine/dist
+          merge-multiple: true
+      - name: Redrawn tiles for games online
+        run: |
+          sudo apt-get install -yq python3-numpy python3-pil
+          if ls -d engine/dist/gamedata/*/ >/dev/null 2>&1; then
+            python3 engine/hd/online.py native/web/dist/hd engine/dist/gamedata/*
+          else
+            echo "::warning::no engine built in this run: no redrawn tiles for games online"
+          fi
       - name: Deploy
         run: |
           printf 'STATS_KEY=%s\n' "$STATS_KEY" > .stats-secrets.env

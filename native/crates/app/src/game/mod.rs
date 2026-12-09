@@ -454,6 +454,11 @@ impl GameScreen {
                     self.loading = None;
                     self.tiles_set = false;
                 }
+                SessionEvent::Gamedata(GamedataStatus::Redrawn) => {
+                    if let Some(gd) = self.session.gamedata.clone() {
+                        self.parts.view.renderer.set_tiles(gd);
+                    }
+                }
                 SessionEvent::Gamedata(GamedataStatus::Error(e)) => self.loading = Some(format!("Could not load game data: {e}")),
                 SessionEvent::Gamedata(GamedataStatus::Loading { done, total }) => self.loading = Some(format!("Loading game data… {done}/{total}")),
                 SessionEvent::Closed(_) => {

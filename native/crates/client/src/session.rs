@@ -29,8 +29,13 @@ pub fn close_word(code: u16) -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum GamedataStatus {
-    Loading { done: usize, total: usize },
+    Loading {
+        done: usize,
+        total: usize,
+    },
     Ready,
+    /// The redrawn (`@2x`) atlases, made on this device for a game online, are in the gamedata.
+    Redrawn,
     Error(String),
 }
 
@@ -75,6 +80,7 @@ pub struct Session {
     pub scene: Arc<Scene>,
     queue: Vec<Value>,
     load: Option<GamedataLoad>,
+    redrawn: Option<crate::redrawn::RedrawnLoad>,
     scene_dirty: bool,
     last_scene_rev: (u64, u64),
     record: BuildRecord,
@@ -99,6 +105,7 @@ impl Session {
             scene: Arc::new(Scene::default()),
             queue: Vec::new(),
             load: None,
+            redrawn: None,
             scene_dirty: false,
             last_scene_rev: (u64::MAX, u64::MAX),
             record: BuildRecord::default(),
@@ -217,6 +224,7 @@ impl Session {
             }
         }
         self.progress_load(&mut out);
+        self.progress_redrawn(&mut out);
         let total = crate::platform::seconds() - started;
         if total >= SLOW_SECONDS {
             log::warn!(
@@ -294,6 +302,7 @@ impl Session {
     }
 
     fn start_load(&mut self, version: String, out: &mut Vec<SessionEvent>) {
+        self.redrawn = None;
         let base = self.conn.gamedata_base.clone();
         let files = isorun_gamedata::gamedata_files();
         let now = crate::platform::seconds();
@@ -393,7 +402,11 @@ impl Session {
         self.load = None;
         match result {
             Ok(gd) => {
-                self.gamedata = Some(Arc::new(gd));
+                let gd = Arc::new(gd);
+                if !self.server.offline && gd.fine.is_empty() {
+                    self.redrawn = Some(crate::redrawn::RedrawnLoad::start(crate::servers::web_origin(), gd.clone(), self.wake.clone()));
+                }
+                self.gamedata = Some(gd);
                 out.push(SessionEvent::Gamedata(GamedataStatus::Ready));
             }
             Err(e) => {
@@ -406,6 +419,24 @@ impl Session {
         }
         if self.flush_scene() {
             out.push(SessionEvent::Scene);
+        }
+    }
+
+    /// The redrawn atlases for a game online: in the gamedata once made, for the version they were
+    /// made for; a pack that cannot be had leaves crawl's own.
+    fn progress_redrawn(&mut self, out: &mut Vec<SessionEvent>) {
+        let Some(load) = self.redrawn.as_mut() else { return };
+        let Some(result) = load.progress() else { return };
+        let version = load.version.clone();
+        self.redrawn = None;
+        match result {
+            Ok(fine) => {
+                let Some(gd) = self.gamedata.as_ref().filter(|g| g.version == version) else { return };
+                let redrawn = LoadedGamedata { version: gd.version.clone(), gd: gd.gd.clone(), atlases: gd.atlases.clone(), fine };
+                self.gamedata = Some(Arc::new(redrawn));
+                out.push(SessionEvent::Gamedata(GamedataStatus::Redrawn));
+            }
+            Err(e) => self.diag(format!("no redrawn sprites: {e}")),
         }
     }
 

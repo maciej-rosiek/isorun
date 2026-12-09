@@ -8,3 +8,10 @@
 # the service worker (it keeps the page and the engine on the device): asked for again on every load
 /sw.js
   Cache-Control: no-cache
+
+# the redrawn tiles for games online (engine/hd/online.py): the pointer asked for again on every
+# load, the pack under its id kept for good
+/hd/*/*
+  Cache-Control: public, max-age=31536000, immutable
+/hd/pack.json
+  Cache-Control: no-cache

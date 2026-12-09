@@ -172,6 +172,11 @@ impl TileModule {
     pub fn exports(&self) -> &[(String, i64)] {
         &self.exports
     }
+
+    /// Every `tile_info` entry of the module, in id order.
+    pub fn tile_infos(&self) -> impl Iterator<Item = TileInfoRaw> + '_ {
+        self.infos.iter().flatten().copied()
+    }
 }
 
 /// Names of the tiles of one or more modules.

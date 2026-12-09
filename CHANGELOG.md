@@ -2,6 +2,10 @@
 
 Notable changes to Isorun, newest first.
 
+## Unreleased
+
+- The redrawn sprites in games online too: the first game fetches them once (about 34 MB) while you play, and they swap in when ready; F9 or the button in the top-left corner swaps them for crawl's own.
+
 ## 0.1.7 — 2026-12-09
 
 - The sprites are redrawn at twice the detail, every monster, item, wall and floor, in offline games (stable and trunk): F9 or the button in the top-left corner swaps them for crawl's own to compare.

@@ -20,6 +20,8 @@ const SHELL = null
 const ENGINE_CACHE = 'isorun-engine' // engine/keep.ts ENGINE_CACHE
 const base = new URL(new URL(self.location.href).searchParams.get('base') || '/engine/', self.location.origin)
 const kept = ['builds/', 'gamedata/'].map((p) => new URL(p, base).href)
+// the redrawn tiles for games online, kept under their pack's id (/hd/<id>/, engine/hd/online.py)
+const keptPack = new URL('/hd/', self.location.origin).href
 const POINTER = /\/(stable|trunk)\/engine\.json$/
 
 const APP = 'isorun-app-'
@@ -118,5 +120,5 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(pointer(req))
     return
   }
-  if (kept.some((p) => req.url.startsWith(p))) e.respondWith(engineFile(e))
+  if (kept.some((p) => req.url.startsWith(p)) || (req.url.startsWith(keptPack) && url.pathname.split('/').length > 3)) e.respondWith(engineFile(e))
 })

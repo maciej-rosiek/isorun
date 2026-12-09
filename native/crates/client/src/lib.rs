@@ -3,6 +3,7 @@
 
 pub mod engine;
 pub mod platform;
+pub mod redrawn;
 pub mod servers;
 pub mod session;
 pub mod testbed;
