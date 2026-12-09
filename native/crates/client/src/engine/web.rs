@@ -230,7 +230,9 @@ pub(super) fn gamedata_ready(version: &str, wake: Wake) -> bool {
         }
         for f in isorun_gamedata::fine_atlas_files() {
             let wake = wake.clone();
-            let request = crate::platform::http::get(&format!("{url}{f}"), move || wake());
+            // `@` spelled `%40`: Cloudflare's static assets answer `@` with a redirect to `%40`
+            // that drops the `/engine/` the engine is served under
+            let request = crate::platform::http::get(&format!("{url}{}", f.replace('@', "%40")), move || wake());
             g.optional.push((f, request));
         }
         false
