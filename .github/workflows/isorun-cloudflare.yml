@@ -21,8 +21,6 @@ on:
   push:
     branches: [main]
     paths-ignore: ['native/android/**', 'native/desktop/**']
-  schedule:
-    - cron: '23 4 * * *'
   workflow_dispatch:
 
 env:
