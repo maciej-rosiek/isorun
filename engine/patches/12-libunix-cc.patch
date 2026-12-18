@@ -18,14 +18,15 @@ GPLv2+, as the file it patches.
  static struct termios def_term;
  static struct termios game_term;
  
-@@ -1846,7 +1850,11 @@ void delay(unsigned int time)
+@@ -1847,5 +1851,10 @@ void delay(unsigned int time)
+ #endif
  
      refresh();
-     if (time)
 +#ifdef __EMSCRIPTEN__
++    if (time)
 +        wasm_bridge_sleep(time);
 +#else
-         usleep(time * 1000);
+     wait_for_hups(time);
 +#endif
  }
  

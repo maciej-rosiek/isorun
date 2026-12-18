@@ -282,7 +282,7 @@ Applies after 01-12. GPLv2+, as the files it patches.
 +        tiles.flush_messages();
 +    }
 +#endif
-     Sleep((DWORD)ms);
+     wait_for_hups(ms);
  }
  
 @@ -955,6 +1073,14 @@
